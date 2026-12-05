@@ -10,7 +10,7 @@ sh ./mvnw -B -ntp verify
 sh ./mvnw spring-boot:run
 ```
 
-`verify` executa testes, empacota o JAR e aplica os limites existentes do JaCoCo: 90% de linhas e 80% de branches. Para iniciar a API, configure um MySQL acessível pelas variáveis `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` e `SPRING_DATASOURCE_PASSWORD`. O contexto HTTP é `/dentalflow-api/v1`, na porta 8080. Não use credenciais reais nos arquivos versionados.
+`verify` executa testes, empacota o JAR e aplica os limites existentes do JaCoCo: 90% de linhas e 80% de branches. `MySqlIntegrationTest` sobe a API inteira contra um MySQL 8.4 real (Testcontainers): o Flyway cria o esquema do zero, carrega os dados fictícios de `src/test/resources/db/testdata` e os testes exercitam login, renovação, bloqueio, perfis, isolamento entre clínicas e o painel pela view real. Sem Docker na máquina essa classe é pulada; no CI ela roda. Para iniciar a API, configure um MySQL acessível pelas variáveis `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` e `SPRING_DATASOURCE_PASSWORD`. O contexto HTTP é `/dentalflow-api/v1`, na porta 8080. Não use credenciais reais nos arquivos versionados.
 
 ## Imagem Docker e GitHub Actions
 
