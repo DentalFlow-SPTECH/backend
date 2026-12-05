@@ -9,12 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class OpenApiConfigTest {
 
     @Test
-    void shouldConfigureApiInformationAndBasicAuthentication() {
+    void shouldConfigureApiInformationAndBearerAuthentication() {
         OpenAPI openApi = new OpenApiConfig().dentalFlowOpenApi();
 
         assertEquals("DentalFlow API", openApi.getInfo().getTitle());
         assertEquals("v1", openApi.getInfo().getVersion());
-        assertNotNull(openApi.getComponents().getSecuritySchemes().get("basicAuth"));
-        assertEquals("basic", openApi.getComponents().getSecuritySchemes().get("basicAuth").getScheme());
+        assertNotNull(openApi.getComponents().getSecuritySchemes().get("bearerAuth"));
+        assertEquals("bearer", openApi.getComponents().getSecuritySchemes().get("bearerAuth").getScheme());
+        assertEquals("JWT", openApi.getComponents().getSecuritySchemes().get("bearerAuth").getBearerFormat());
     }
 }

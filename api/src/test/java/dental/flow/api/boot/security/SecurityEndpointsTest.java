@@ -16,11 +16,13 @@ import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration
 import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -30,7 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = {AuthController.class, DashboardController.class, PatientController.class,
         InventoryController.class, DailyMapController.class})
-@Import({SecurityConfig.class, AuthController.class, DashboardController.class, PatientController.class,
+@TestPropertySource(properties = "dentalflow.security.jwt-secret=segredo-de-teste-com-pelo-menos-32-bytes")
+@Import({SecurityConfig.class, JwtService.class, dental.flow.api.boot.exception.GlobalExceptionHandler.class, AuthController.class, DashboardController.class, PatientController.class,
         InventoryController.class, DailyMapController.class})
 @ImportAutoConfiguration({SecurityAutoConfiguration.class, ServletWebSecurityAutoConfiguration.class})
 class SecurityEndpointsTest {
@@ -50,6 +53,10 @@ class SecurityEndpointsTest {
     private InventoryUseCase inventoryUseCase;
     @MockitoBean
     private DailyMapUseCase dailyMapUseCase;
+    @MockitoBean
+    private AuthService authService;
+    @Autowired
+    private JwtService jwtService;
 
     private DentalFlowUserPrincipal dentist;
     private DentalFlowUserPrincipal receptionist;
@@ -60,6 +67,61 @@ class SecurityEndpointsTest {
         receptionist = new DentalFlowUserPrincipal(2L, 10L, null, "Recepção", "recepcao", "$2a$10$invalid", "RECEPCIONISTA", true);
         when(userDetailsService.loadUserByUsername("dentista")).thenReturn(dentist);
         when(userDetailsService.loadUserByUsername("recepcao")).thenReturn(receptionist);
+        when(userDetailsService.findByLogin("dentista")).thenReturn(Optional.of(dentist));
+        when(userDetailsService.findByLogin("recepcao")).thenReturn(Optional.of(receptionist));
+    }
+
+    @Test
+    void shouldAuthenticateWithBearerToken() throws Exception {
+        String token = jwtService.issue(dentist).value();
+        mockMvc.perform(get("/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.login").value("dentista"));
+    }
+
+    @Test
+    void shouldApplyRoleFromBearerToken() throws Exception {
+        String token = jwtService.issue(receptionist).value();
+        mockMvc.perform(get("/dashboard").header("Authorization", "Bearer " + token)
+                        .param("year", "2026").param("month", "10"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldRejectInvalidOrDisabledTokens() throws Exception {
+        mockMvc.perform(get("/auth/me").header("Authorization", "Bearer nao-e-um-jwt"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/auth/me").header("Authorization", "Basic ZGVudGlzdGE6c2VuaGE="))
+                .andExpect(status().isUnauthorized());
+        DentalFlowUserPrincipal disabled = new DentalFlowUserPrincipal(3L, 10L, null, "Ex", "ex", "x", "RECEPCIONISTA", false);
+        when(userDetailsService.findByLogin("ex")).thenReturn(Optional.of(disabled));
+        mockMvc.perform(get("/auth/me").header("Authorization", "Bearer " + jwtService.issue(disabled).value()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldLoginWithoutAuthenticationAndSetRefreshCookie() throws Exception {
+        when(authService.login(org.mockito.ArgumentMatchers.eq("dentista"), org.mockito.ArgumentMatchers.eq("senha123"),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new AuthService.Session(dentist, jwtService.issue(dentist), "token-de-renovacao"));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/auth/login")
+                        .contentType("application/json").content("{\"login\":\"dentista\",\"password\":\"senha123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.data.user.accessLevel").value("DENTISTA"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Set-Cookie", org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("df_refresh=token-de-renovacao"),
+                                org.hamcrest.Matchers.containsString("HttpOnly"),
+                                org.hamcrest.Matchers.containsString("SameSite=Strict"),
+                                org.hamcrest.Matchers.containsString("Path=/auth"))));
+    }
+
+    @Test
+    void shouldRequireAjaxHeaderToRefresh() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/auth/refresh")
+                        .cookie(new jakarta.servlet.http.Cookie("df_refresh", "x")))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

@@ -46,6 +46,8 @@ class ControllerEndpointsTest {
     private RegisterAppointmentService appointmentService;
     @Mock
     private QueryMonthlyDashboardUseCase dashboardUseCase;
+    @Mock
+    private dental.flow.api.boot.security.UserAccessService userAccessService;
 
     private MockMvc mockMvc;
 
@@ -58,7 +60,7 @@ class ControllerEndpointsTest {
                 new UsernamePasswordAuthenticationToken(principal, principal.getPassword(), principal.getAuthorities())
         );
         mockMvc = standaloneSetup(
-                new UserController(userUseCase),
+                new UserController(userUseCase, userAccessService),
                 new ClinicController(clinicService),
                 new DentistController(dentistService),
                 new PatientController(patientService),
@@ -223,7 +225,9 @@ class ControllerEndpointsTest {
     @Test
     void shouldRejectMalformedJson() throws Exception {
         mockMvc.perform(post("/clinic").contentType(MediaType.APPLICATION_JSON).content("{invalid"))
-                .andExpect(status().isInternalServerError())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("REQ001"))
+                .andExpect(jsonPath("$.cause").doesNotExist());
     }
 }

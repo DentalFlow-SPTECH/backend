@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class OpenApiConfig {
 
-    private static final String SECURITY_SCHEME = "basicAuth";
+    private static final String SECURITY_SCHEME = "bearerAuth";
 
     @Bean
     OpenAPI dentalFlowOpenApi() {
@@ -20,13 +20,15 @@ public class OpenApiConfig {
                 .version("v1")
                 .description("API para gestão de clínicas odontológicas, agenda, pacientes, dashboard, mapa diário e inventário.");
 
-        SecurityScheme basicAuthentication = new SecurityScheme()
+        // Token de acesso de POST /auth/login, no cabeçalho Authorization: Bearer <token>.
+        SecurityScheme bearerAuthentication = new SecurityScheme()
                 .type(SecurityScheme.Type.HTTP)
-                .scheme("basic");
+                .scheme("bearer")
+                .bearerFormat("JWT");
 
         return new OpenAPI()
                 .info(information)
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME))
-                .components(new Components().addSecuritySchemes(SECURITY_SCHEME, basicAuthentication));
+                .components(new Components().addSecuritySchemes(SECURITY_SCHEME, bearerAuthentication));
     }
 }

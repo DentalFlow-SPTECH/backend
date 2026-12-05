@@ -14,7 +14,7 @@ sh ./mvnw spring-boot:run
 
 ## Imagem Docker e GitHub Actions
 
-O `Dockerfile` na raiz compila o projeto com Java 21 e executa o JAR com JRE, usuário sem privilégios e verificação HTTP do endpoint público `/dentalflow-api/v1/v3/api-docs`. Essa verificação indica disponibilidade HTTP; não substitui testes das operações de banco. Build local opcional:
+O `Dockerfile` na raiz compila o projeto com Java 21 e executa o JAR com JRE, usuário sem privilégios e verificação HTTP do endpoint público `/dentalflow-api/v1/actuator/health` (o Swagger só liga no perfil `dev`). Essa verificação indica disponibilidade HTTP; não substitui testes das operações de banco. Build local opcional:
 
 ```bash
 docker build -t dentalflow-backend:local .

@@ -19,7 +19,7 @@ public class MonthlyDashboardEntity {
     private Long dentistId;
 
     @Id
-    @Column(name = "ano")
+    @Column(name = "ano", columnDefinition = "year")
     private Integer year;
 
     @Id

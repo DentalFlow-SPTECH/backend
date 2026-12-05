@@ -15,7 +15,7 @@ WORKDIR /app
 COPY --from=build --chown=app:app /build/app.jar app.jar
 USER app
 EXPOSE 8080
-# Existing public endpoint; checks HTTP readiness without storing credentials.
+# Actuator health: público, sem detalhes e sem credenciais (o Swagger fica desligado fora do perfil dev).
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=12 \
-    CMD curl --fail --silent --output /dev/null --max-time 4 http://127.0.0.1:8080/dentalflow-api/v1/v3/api-docs || exit 1
+    CMD curl --fail --silent --output /dev/null --max-time 4 http://127.0.0.1:8080/dentalflow-api/v1/actuator/health || exit 1
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

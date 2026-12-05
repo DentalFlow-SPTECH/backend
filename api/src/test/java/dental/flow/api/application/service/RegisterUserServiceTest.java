@@ -31,9 +31,9 @@ class RegisterUserServiceTest {
 
     @Test
     void shouldRegisterUserWithBcryptPassword() {
-        RegisterUserCommand command = new RegisterUserCommand(" Ana ", "ANA", "123456", 1L, "recepcionista", null);
+        RegisterUserCommand command = new RegisterUserCommand(" Ana ", "ANA", "senha123", 1L, "recepcionista", null);
         when(repository.existsByLogin(any())).thenReturn(false);
-        when(passwordEncoder.encode("123456")).thenReturn("hash");
+        when(passwordEncoder.encode("senha123")).thenReturn("hash");
         when(repository.register(any())).thenReturn("User id:1 registered successfully");
 
         assertEquals("User id:1 registered successfully", service.register(command).message());
@@ -47,7 +47,7 @@ class RegisterUserServiceTest {
 
     @Test
     void shouldRejectDuplicateLogin() {
-        RegisterUserCommand command = new RegisterUserCommand("Ana", "ana", "123456", 1L, "RECEPCIONISTA", true);
+        RegisterUserCommand command = new RegisterUserCommand("Ana", "ana", "senha123", 1L, "RECEPCIONISTA", true);
         when(repository.existsByLogin(any())).thenReturn(true);
         assertThrows(BusinessException.class, () -> service.register(command));
         verify(repository, never()).register(any());

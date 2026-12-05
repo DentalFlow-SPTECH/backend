@@ -3,16 +3,18 @@ package dental.flow.api.adapters.rest.in.controller;
 import dental.flow.api.adapters.rest.in.controller.dto.request.RegisterUserRequestDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.response.ApiResponse;
 import dental.flow.api.adapters.rest.in.controller.dto.response.RegisterUserResponseDTO;
+import dental.flow.api.adapters.rest.in.controller.dto.response.UserSummaryResponseDTO;
 import dental.flow.api.adapters.rest.in.controller.mapper.UserWebMapper;
 import dental.flow.api.application.in.RegisterUserUseCase;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.security.DentalFlowUserPrincipal;
+import dental.flow.api.boot.security.UserAccessService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/user")
@@ -20,9 +22,27 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
 
     private final RegisterUserUseCase registerUserUseCase;
+    private final UserAccessService userAccessService;
 
-    public UserController(RegisterUserUseCase registerUserUseCase) {
+    public UserController(RegisterUserUseCase registerUserUseCase, UserAccessService userAccessService) {
         this.registerUserUseCase = registerUserUseCase;
+        this.userAccessService = userAccessService;
+    }
+
+    @GetMapping
+    @Operation(summary = "Listar os acessos da clínica")
+    public ResponseEntity<ApiResponse<List<UserSummaryResponseDTO>>> list() {
+        Long clinicId = ClinicAccess.requireClinic(null);
+        List<UserSummaryResponseDTO> data = userAccessService.list(clinicId).stream().map(UserSummaryResponseDTO::from).toList();
+        return ResponseEntity.ok(ApiResponse.ok("Usuários listados com sucesso.", data));
+    }
+
+    @PatchMapping("/{id}/status")
+    @Operation(summary = "Ativar ou desativar um acesso; desativar encerra as sessões dele")
+    public ResponseEntity<ApiResponse<UserSummaryResponseDTO>> setStatus(@PathVariable Long id, @RequestParam boolean active) {
+        DentalFlowUserPrincipal actor = ClinicAccess.currentUser();
+        UserSummaryResponseDTO data = UserSummaryResponseDTO.from(userAccessService.setActive(actor, id, active));
+        return ResponseEntity.ok(ApiResponse.ok(active ? "Acesso ativado." : "Acesso desativado.", data));
     }
 
     @PostMapping

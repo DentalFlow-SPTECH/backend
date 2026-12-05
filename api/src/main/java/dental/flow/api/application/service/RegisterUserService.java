@@ -9,6 +9,7 @@ import dental.flow.api.application.out.RegisterUserRepository;
 import dental.flow.api.boot.exception.BusinessException;
 import dental.flow.api.boot.exception.Failures;
 import dental.flow.api.domain.dentist.Dentist;
+import dental.flow.api.domain.user.PasswordPolicy;
 import dental.flow.api.domain.user.User;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,7 @@ public class RegisterUserService implements RegisterUserUseCase {
     @Override
     public RegisterUserResponseDTO register(RegisterUserCommand command) {
         User user = UserPersistenceMapper.toDomain(command);
+        PasswordPolicy.validate(command.password(), user.getLogin());
         if (user.getDentistId() != null) {
             Dentist dentist = dentistRepository.findById(user.getDentistId())
                     .orElseThrow(() -> new BusinessException(Failures.BUSINESS_FAILURE, "Dentista vinculado não encontrado."));

@@ -1,19 +1,24 @@
 package dental.flow.api.boot.security;
 
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+
+import java.time.Clock;
 
 @Configuration
 @EnableMethodSecurity
+@EnableConfigurationProperties(SecurityProperties.class)
 public class SecurityConfig {
     @Bean
     PasswordEncoder passwordEncoder() {
@@ -21,15 +26,28 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    Clock clock() {
+        return Clock.systemDefaultZone();
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService, DatabaseUserDetailsService users)
+            throws Exception {
         return http
+                // Sem sessão nem cookie de autenticação nas rotas de dados: o token vai no cabeçalho, então não há CSRF.
+                // O cookie de renovação é SameSite=Strict e as rotas que o leem exigem X-Requested-With (AuthController).
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .headers(headers -> headers
+                        .frameOptions(frame -> frame.deny())
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                        .requestMatchers("/auth/me").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/user").hasRole("DENTISTA")
+                        .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
+                        .requestMatchers("/auth/me", "/auth/password").authenticated()
+                        .requestMatchers("/user/**", "/user").hasRole("DENTISTA")
                         .requestMatchers("/dashboard/**").hasRole("DENTISTA")
                         .requestMatchers("/daily-map/**", "/inventory/**").hasRole("DENTISTA")
                         .requestMatchers(HttpMethod.POST, "/clinic", "/dentist", "/procedure").hasRole("DENTISTA")
@@ -39,7 +57,7 @@ public class SecurityConfig {
                         .hasAnyRole("DENTISTA", "RECEPCIONISTA")
                         .anyRequest().authenticated()
                 )
-                .httpBasic(Customizer.withDefaults())
+                .addFilterBefore(new JwtAuthenticationFilter(jwtService, users), UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> {
                             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);

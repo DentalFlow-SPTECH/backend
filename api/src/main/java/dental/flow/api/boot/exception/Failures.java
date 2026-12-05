@@ -23,6 +23,26 @@ public enum Failures {
             "NFD001",
             HttpStatus.NOT_FOUND,
             "Recurso não encontrado"
+    ),
+    UNAUTHORIZED(
+            "AUTH001",
+            HttpStatus.UNAUTHORIZED,
+            "Autenticação obrigatória."
+    ),
+    INVALID_CREDENTIALS(
+            "AUTH003",
+            HttpStatus.UNAUTHORIZED,
+            "Usuário ou senha inválidos."
+    ),
+    TOO_MANY_ATTEMPTS(
+            "AUTH004",
+            HttpStatus.TOO_MANY_REQUESTS,
+            "Muitas tentativas de entrada. Aguarde alguns minutos e tente de novo."
+    ),
+    SESSION_EXPIRED(
+            "AUTH005",
+            HttpStatus.UNAUTHORIZED,
+            "Sua sessão terminou. Entre novamente."
     );
 
     private final String code;

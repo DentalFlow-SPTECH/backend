@@ -1,0 +1,4 @@
+package dental.flow.api.adapters.rest.in.controller.dto.request;
+
+public record LoginRequestDTO(String login, String password) {
+}
