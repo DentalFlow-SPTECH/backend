@@ -22,6 +22,8 @@ public class RefreshTokenEntity {
     private LocalDateTime createdAt;
     @Column(name = "revogado_em")
     private LocalDateTime revokedAt;
+    @Column(name = "rotacionado", nullable = false)
+    private boolean rotated;
 
     public RefreshTokenEntity() {
     }
@@ -59,5 +61,14 @@ public class RefreshTokenEntity {
 
     public void setRevokedAt(LocalDateTime revokedAt) {
         this.revokedAt = revokedAt;
+    }
+
+    public boolean isRotated() {
+        return rotated;
+    }
+
+    public void markRotated(LocalDateTime now) {
+        rotated = true;
+        revokedAt = now;
     }
 }

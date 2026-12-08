@@ -69,7 +69,7 @@ public class LoginAttemptService {
 
     record Window(int failures, Instant lastFailure) {
         Window next(Instant now, Duration window) {
-            boolean expired = lastFailure.plus(window).isBefore(now);
+            boolean expired = !now.isBefore(lastFailure.plus(window));
             return new Window(expired ? 1 : failures + 1, now);
         }
     }

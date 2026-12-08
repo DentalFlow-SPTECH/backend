@@ -2,10 +2,13 @@ package dental.flow.api.adapters.rest.in.controller;
 
 import dental.flow.api.adapters.rest.in.controller.dto.request.RegisterPatientRequestDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.response.ApiResponse;
+import dental.flow.api.adapters.rest.in.controller.dto.response.PatientHistoryResponseDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.response.PatientResponseDTO;
 import dental.flow.api.adapters.rest.in.controller.mapper.PatientWebMapper;
 import dental.flow.api.application.service.RegisterPatientService;
+import dental.flow.api.application.out.PatientHistoryRepository;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.security.SecurityAuditService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -19,9 +22,13 @@ import java.util.List;
 public class PatientController {
 
     private final RegisterPatientService registerPatientService;
+    private final PatientHistoryRepository history;
+    private final SecurityAuditService audit;
 
-    public PatientController(RegisterPatientService registerPatientService) {
+    public PatientController(RegisterPatientService registerPatientService, PatientHistoryRepository history, SecurityAuditService audit) {
         this.registerPatientService = registerPatientService;
+        this.history = history;
+        this.audit = audit;
     }
 
     @PostMapping
@@ -29,7 +36,25 @@ public class PatientController {
     public ResponseEntity<ApiResponse<PatientResponseDTO>> register(@RequestBody RegisterPatientRequestDTO requestDTO) {
         ClinicAccess.requireClinic(requestDTO.clinicId());
         PatientResponseDTO data = registerPatientService.register(PatientWebMapper.toCommand(requestDTO));
+        audit.recordMutation("paciente", "CADASTRO_CRIADO", data.id(), ClinicAccess.currentUser().userId());
         return ResponseEntity.status(201).body(ApiResponse.created("Paciente cadastrado com sucesso.", data));
+    }
+
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<ApiResponse<PatientResponseDTO>> setStatus(@PathVariable Long id, @RequestParam boolean active) {
+        var actor = ClinicAccess.currentUser();
+        PatientResponseDTO data = registerPatientService.setActive(id, actor.clinicId(), active);
+        audit.recordMutation("paciente", active ? "PACIENTE_ATIVADO" : "PACIENTE_INATIVADO", id, actor.userId());
+        return ResponseEntity.ok(ApiResponse.ok(active ? "Paciente reativado." : "Paciente inativado.", data));
+    }
+
+    @GetMapping("/{id}/history")
+    public ResponseEntity<ApiResponse<PatientHistoryResponseDTO>> getHistory(@PathVariable Long id) {
+        var actor = ClinicAccess.currentUser();
+        PatientResponseDTO patient = registerPatientService.getById(id);
+        ClinicAccess.requireClinic(patient.clinicId());
+        return ResponseEntity.ok(ApiResponse.ok("Histórico consultado com sucesso.",
+                history.history(actor.clinicId(), id, "DENTISTA".equals(actor.accessLevel()))));
     }
 
     @GetMapping("/{id}")
@@ -57,6 +82,7 @@ public class PatientController {
                                                                   @RequestBody RegisterPatientRequestDTO requestDTO) {
         ClinicAccess.requireClinic(requestDTO.clinicId());
         PatientResponseDTO data = registerPatientService.update(id, PatientWebMapper.toCommand(requestDTO));
+        audit.recordMutation("paciente", "CADASTRO_EDITADO", data.id(), ClinicAccess.currentUser().userId());
         return ResponseEntity.ok(ApiResponse.ok("Paciente atualizado com sucesso.", data));
     }
 }

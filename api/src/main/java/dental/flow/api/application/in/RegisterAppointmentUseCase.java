@@ -13,7 +13,9 @@ public interface RegisterAppointmentUseCase {
 
     List<AppointmentResponseDTO> listByDateAndDentist(LocalDate date, Long clinicId, Long dentistId);
 
+    List<AppointmentResponseDTO> listByPeriod(LocalDate from, LocalDate to, Long clinicId, Long dentistId);
+
     AppointmentResponseDTO update(Long id, RegisterAppointmentCommand command);
 
-    AppointmentResponseDTO updateStatus(Long id, String status);
+    AppointmentResponseDTO updateStatus(Long id, String status, Long clinicId);
 }

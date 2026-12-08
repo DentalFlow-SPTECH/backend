@@ -51,7 +51,7 @@ public class JwtService {
         this.decoder = nimbus;
     }
 
-    public IssuedToken issue(DentalFlowUserPrincipal user) {
+    public IssuedToken issue(DentalFlowUserPrincipal user, String sessionRef) {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(properties.accessTokenTtl());
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -63,19 +63,23 @@ public class JwtService {
                 .claim("uid", user.userId())
                 .claim("cid", user.clinicId())
                 .claim("role", user.accessLevel())
+                .claim("sid", sessionRef)
                 .build();
         String value = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
         return new IssuedToken(value, expiresAt);
     }
 
-    /** Devolve o login do token, se ele for um token de acesso válido, não expirado e emitido por esta API. */
-    public Optional<String> loginFrom(String token) {
+    /** Lê o login e a referência da sessão de um token de acesso emitido por esta API. */
+    public Optional<AccessIdentity> identityFrom(String token) {
         try {
             Jwt jwt = decoder.decode(token);
             if (!ACCESS_TYPE.equals(jwt.getClaimAsString(TYPE_CLAIM)) || jwt.getExpiresAt() == null) {
                 return Optional.empty();
             }
-            return Optional.ofNullable(jwt.getSubject());
+            String login = jwt.getSubject();
+            String sessionRef = jwt.getClaimAsString("sid");
+            return login == null || sessionRef == null || sessionRef.isBlank()
+                    ? Optional.empty() : Optional.of(new AccessIdentity(login, sessionRef));
         } catch (JwtException | IllegalArgumentException exception) {
             return Optional.empty();
         }
@@ -96,5 +100,8 @@ public class JwtService {
     }
 
     public record IssuedToken(String value, Instant expiresAt) {
+    }
+
+    public record AccessIdentity(String login, String sessionRef) {
     }
 }

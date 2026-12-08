@@ -11,7 +11,13 @@ public interface RegisterAppointmentRepository {
 
     Optional<Appointment> findById(Long id);
 
+    Optional<Appointment> findForUpdate(Long id, Long clinicId);
+
     List<Appointment> findByClinicIdAndDentistIdAndDate(Long clinicId, Long dentistId, LocalDate date);
+
+    List<Appointment> findByPeriod(Long clinicId, Long dentistId, LocalDate from, LocalDate to);
+
+    void validateBooking(Appointment appointment);
 
     Appointment update(Appointment appointment);
 }

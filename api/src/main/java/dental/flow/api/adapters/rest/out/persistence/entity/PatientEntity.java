@@ -42,6 +42,9 @@ public class PatientEntity {
     @Column(name = "data_nascimento")
     private LocalDate birthDate;
 
+    @Column(name = "ativo", nullable = false)
+    private boolean active = true;
+
     @OneToMany(mappedBy = "patient")
     private List<AppointmentEntity> appointments = new ArrayList<>();
 
@@ -154,6 +157,14 @@ public class PatientEntity {
 
     public void setBirthDate(LocalDate birthDate) {
         this.birthDate = birthDate;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
     }
 
     public List<AppointmentEntity> getAppointments() {

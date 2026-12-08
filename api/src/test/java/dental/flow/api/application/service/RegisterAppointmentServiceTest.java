@@ -35,6 +35,7 @@ class RegisterAppointmentServiceTest {
         Appointment second = appointment(16L, LocalDateTime.of(2026, 10, 20, 10, 0), "CONFIRMADO");
         when(repository.register(any())).thenReturn("Appointment id:15 registered successfully");
         when(repository.findById(15L)).thenReturn(Optional.of(first));
+        when(repository.findForUpdate(15L, 1L)).thenReturn(Optional.of(first));
         when(repository.findByClinicIdAndDentistIdAndDate(1L, 20L, LocalDate.of(2026, 10, 20)))
                 .thenReturn(List.of(second, first));
         when(repository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -43,20 +44,20 @@ class RegisterAppointmentServiceTest {
         assertEquals(15L, service.getById(15L).id());
         assertEquals(15L, service.listByDateAndDentist(LocalDate.of(2026, 10, 20), 1L, 20L).getFirst().id());
         assertEquals(15L, service.update(15L, command("CONFIRMADO")).id());
-        assertEquals("CONCLUIDO", service.updateStatus(15L, "concluido").status());
+        assertEquals("CONCLUIDO", service.updateStatus(15L, "concluido", 1L).status());
     }
 
     @Test
     void shouldRejectInvalidStatusAndClosedAppointmentReopening() {
         assertThrows(DomainException.class, () -> service.register(command("INVALIDO")));
 
-        when(repository.findById(15L)).thenReturn(Optional.of(
+        when(repository.findForUpdate(15L, 1L)).thenReturn(Optional.of(
                 appointment(15L, LocalDateTime.of(2026, 10, 20, 9, 0), "CANCELADO")));
-        assertThrows(BusinessException.class, () -> service.updateStatus(15L, "AGENDADO"));
+        assertThrows(BusinessException.class, () -> service.updateStatus(15L, "AGENDADO", 1L));
 
-        when(repository.findById(16L)).thenReturn(Optional.of(
+        when(repository.findForUpdate(16L, 1L)).thenReturn(Optional.of(
                 appointment(16L, LocalDateTime.of(2026, 10, 20, 10, 0), "FALTOU")));
-        assertThrows(BusinessException.class, () -> service.updateStatus(16L, "AGENDADO"));
+        assertThrows(BusinessException.class, () -> service.updateStatus(16L, "AGENDADO", 1L));
     }
 
     @Test
@@ -64,7 +65,7 @@ class RegisterAppointmentServiceTest {
         when(repository.findById(99L)).thenReturn(Optional.empty());
         assertThrows(NotFoundException.class, () -> service.getById(99L));
         assertThrows(NotFoundException.class, () -> service.update(99L, command("AGENDADO")));
-        assertThrows(NotFoundException.class, () -> service.updateStatus(99L, "CONFIRMADO"));
+        assertThrows(NotFoundException.class, () -> service.updateStatus(99L, "CONFIRMADO", 1L));
 
         when(repository.register(any())).thenReturn("sem identificador");
         when(repository.findById(null)).thenReturn(Optional.empty());

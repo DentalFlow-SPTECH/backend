@@ -6,6 +6,7 @@ import dental.flow.api.adapters.rest.in.controller.dto.response.DentistResponseD
 import dental.flow.api.adapters.rest.in.controller.mapper.DentistWebMapper;
 import dental.flow.api.application.service.RegisterDentistService;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.security.SecurityAuditService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -18,9 +19,11 @@ import java.util.List;
 @Tag(name = "Dentistas", description = "Cadastro e consulta dos dentistas")
 public class DentistController {
     private final RegisterDentistService service;
+    private final SecurityAuditService audit;
 
-    public DentistController(RegisterDentistService service) {
+    public DentistController(RegisterDentistService service, SecurityAuditService audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     @PostMapping
@@ -28,6 +31,7 @@ public class DentistController {
     public ResponseEntity<ApiResponse<DentistResponseDTO>> register(@RequestBody RegisterDentistRequestDTO requestDTO) {
         ClinicAccess.requireClinic(requestDTO.clinicId());
         DentistResponseDTO data = service.register(DentistWebMapper.toCommand(requestDTO));
+        audit.recordMutation("dentista", "CADASTRO_CRIADO", data.id(), ClinicAccess.currentUser().userId());
         return ResponseEntity.status(201).body(ApiResponse.created("Dentista cadastrado com sucesso.", data));
     }
 
@@ -52,7 +56,9 @@ public class DentistController {
     public ResponseEntity<ApiResponse<DentistResponseDTO>> update(@PathVariable Long id,
                                                                   @RequestBody RegisterDentistRequestDTO requestDTO) {
         ClinicAccess.requireClinic(requestDTO.clinicId());
+        ClinicAccess.requireClinic(service.getById(id).clinicId());
         DentistResponseDTO data = service.update(id, DentistWebMapper.toCommand(requestDTO));
+        audit.recordMutation("dentista", "CADASTRO_EDITADO", data.id(), ClinicAccess.currentUser().userId());
         return ResponseEntity.ok(ApiResponse.ok("Dentista atualizado com sucesso.", data));
     }
 }

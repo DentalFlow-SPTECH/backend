@@ -84,14 +84,16 @@ public class AuthService {
         RefreshTokenEntity current = findToken(rawToken).orElseThrow(AuthService::expired);
         LocalDateTime now = LocalDateTime.now(clock);
         if (current.getRevokedAt() != null) {
-            refreshTokens.revokeAllForUser(current.getUserId(), now);
-            audit.record(SecurityAuditService.TOKEN_REUSE, current.getUserId(), current.getUserId(), null);
+            if (current.isRotated()) {
+                refreshTokens.revokeAllForUser(current.getUserId(), now);
+                audit.record(SecurityAuditService.TOKEN_REUSE, current.getUserId(), current.getUserId(), null);
+            }
             throw expired();
         }
         if (!current.getExpiresAt().isAfter(now)) {
             throw expired();
         }
-        current.setRevokedAt(now);
+        current.markRotated(now);
         DentalFlowUserPrincipal user = users.findById(current.getUserId())
                 .filter(DentalFlowUserPrincipal::isEnabled)
                 .orElseThrow(AuthService::expired);
@@ -136,8 +138,9 @@ public class AuthService {
         RANDOM.nextBytes(bytes);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         LocalDateTime now = LocalDateTime.now(clock);
-        refreshTokens.save(new RefreshTokenEntity(user.userId(), hash(raw), now, now.plus(properties.refreshTokenTtl())));
-        return new Session(user, jwtService.issue(user), raw);
+        String sessionRef = hash(raw);
+        refreshTokens.save(new RefreshTokenEntity(user.userId(), sessionRef, now, now.plus(properties.refreshTokenTtl())));
+        return new Session(user, jwtService.issue(user, sessionRef), raw);
     }
 
     private Optional<RefreshTokenEntity> findToken(String rawToken) {

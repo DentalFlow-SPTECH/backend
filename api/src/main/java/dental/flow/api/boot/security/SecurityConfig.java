@@ -1,5 +1,6 @@
 package dental.flow.api.boot.security;
 
+import dental.flow.api.adapters.rest.out.persistence.repository.RefreshTokenJpaRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -31,7 +32,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService, DatabaseUserDetailsService users)
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService, DatabaseUserDetailsService users,
+                                            RefreshTokenJpaRepository sessions, Clock clock)
             throws Exception {
         return http
                 // Sem sessão nem cookie de autenticação nas rotas de dados: o token vai no cabeçalho, então não há CSRF.
@@ -46,7 +48,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
-                        .requestMatchers("/auth/me", "/auth/password").authenticated()
+                        .requestMatchers("/auth/me", "/auth/password", "/auth/preferences").authenticated()
                         .requestMatchers("/user/**", "/user").hasRole("DENTISTA")
                         .requestMatchers("/dashboard/**").hasRole("DENTISTA")
                         .requestMatchers("/daily-map/**", "/inventory/**").hasRole("DENTISTA")
@@ -57,7 +59,7 @@ public class SecurityConfig {
                         .hasAnyRole("DENTISTA", "RECEPCIONISTA")
                         .anyRequest().authenticated()
                 )
-                .addFilterBefore(new JwtAuthenticationFilter(jwtService, users), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new JwtAuthenticationFilter(jwtService, users, sessions, clock), UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> {
                             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);

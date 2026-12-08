@@ -5,12 +5,17 @@ import dental.flow.api.application.command.RegisterAppointmentCommand;
 import dental.flow.api.application.in.RegisterAppointmentUseCase;
 import dental.flow.api.application.out.RegisterAppointmentRepository;
 import dental.flow.api.boot.exception.BusinessException;
+import dental.flow.api.boot.exception.DomainException;
 import dental.flow.api.boot.exception.Failures;
 import dental.flow.api.boot.exception.NotFoundException;
 import dental.flow.api.domain.appointment.Appointment;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -22,6 +27,7 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
     }
 
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AppointmentResponseDTO register(RegisterAppointmentCommand command) {
         Appointment appointment = new Appointment(
                 command.clinicId(),
@@ -34,6 +40,7 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
                 command.notes()
         );
 
+        repository.validateBooking(appointment);
         String message = repository.register(appointment);
         Long id = extractId(message);
         Appointment saved = repository.findById(id)
@@ -50,16 +57,28 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
 
     @Override
     public List<AppointmentResponseDTO> listByDateAndDentist(LocalDate date, Long clinicId, Long dentistId) {
-        return repository.findByClinicIdAndDentistIdAndDate(clinicId, dentistId, date)
-                .stream()
-                .sorted((a, b) -> a.getScheduledAt().compareTo(b.getScheduledAt()))
+        return listed(repository.findByClinicIdAndDentistIdAndDate(clinicId, dentistId, date));
+    }
+
+    @Override
+    public List<AppointmentResponseDTO> listByPeriod(LocalDate from, LocalDate to, Long clinicId, Long dentistId) {
+        if (from == null || to == null || to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= 31) {
+            throw new DomainException(Failures.DOMAIN_ERROR, "Informe um intervalo de até 31 dias, com começo e fim.");
+        }
+        return listed(repository.findByPeriod(clinicId, dentistId, from, to));
+    }
+
+    private List<AppointmentResponseDTO> listed(List<Appointment> appointments) {
+        return appointments.stream()
+                .sorted(Comparator.comparing(Appointment::getScheduledAt).thenComparing(Appointment::getId))
                 .map(AppointmentResponseDTO::from)
                 .toList();
     }
 
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AppointmentResponseDTO update(Long id, RegisterAppointmentCommand command) {
-        Appointment existing = repository.findById(id)
+        Appointment existing = repository.findForUpdate(id, command.clinicId())
                 .orElseThrow(() -> new NotFoundException(Failures.NOT_FOUND, "Agendamento não encontrado."));
 
         Appointment appointment = new Appointment(
@@ -74,16 +93,21 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
         );
         appointment.setId(existing.getId());
 
-        if (existing.getDentistId().equals(appointment.getDentistId()) && existing.getScheduledAt().toLocalDate().equals(appointment.getScheduledAt().toLocalDate())) {
-            // no-op for now; scheduled conflict validation remains service-layer controlled when repository is expanded
+        if (!existing.getDentistId().equals(appointment.getDentistId())
+                || !existing.getScheduledAt().equals(appointment.getScheduledAt())
+                || !existing.getProcedureId().equals(appointment.getProcedureId())
+                || !existing.getPatientId().equals(appointment.getPatientId())
+                || (!occupiesSlot(existing) && occupiesSlot(appointment))) {
+            repository.validateBooking(appointment);
         }
 
         return AppointmentResponseDTO.from(repository.update(appointment));
     }
 
     @Override
-    public AppointmentResponseDTO updateStatus(Long id, String status) {
-        Appointment appointment = repository.findById(id)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AppointmentResponseDTO updateStatus(Long id, String status, Long clinicId) {
+        Appointment appointment = repository.findForUpdate(id, clinicId)
                 .orElseThrow(() -> new NotFoundException(Failures.NOT_FOUND, "Agendamento não encontrado."));
         String current = appointment.getStatus();
         if ("CANCELADO".equals(current) || "FALTOU".equals(current)) {
@@ -91,6 +115,10 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
         }
         appointment.setStatus(status);
         return AppointmentResponseDTO.from(repository.update(appointment));
+    }
+
+    private static boolean occupiesSlot(Appointment appointment) {
+        return !List.of("CANCELADO", "FALTOU").contains(appointment.getStatus());
     }
 
     private Long extractId(String message) {

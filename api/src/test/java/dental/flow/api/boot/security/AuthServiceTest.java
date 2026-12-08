@@ -110,7 +110,7 @@ class AuthServiceTest {
     @Test
     void shouldRevokeEverythingWhenRevokedTokenIsReused() {
         RefreshTokenEntity stored = new RefreshTokenEntity(1L, AuthService.hash("usado"), LocalDateTime.now(CLOCK), LocalDateTime.now(CLOCK).plusHours(1));
-        stored.setRevokedAt(LocalDateTime.now(CLOCK).minusMinutes(1));
+        stored.markRotated(LocalDateTime.now(CLOCK).minusMinutes(1));
         when(refreshTokens.findByTokenHash(AuthService.hash("usado"))).thenReturn(Optional.of(stored));
 
         AuthenticationFailedException failure = assertThrows(AuthenticationFailedException.class, () -> service.refresh("usado"));

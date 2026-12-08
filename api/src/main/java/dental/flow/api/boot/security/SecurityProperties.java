@@ -19,7 +19,7 @@ public record SecurityProperties(
         accessTokenTtl = accessTokenTtl == null ? Duration.ofMinutes(15) : accessTokenTtl;
         refreshTokenTtl = refreshTokenTtl == null ? Duration.ofHours(8) : refreshTokenTtl;
         maxLoginFailures = maxLoginFailures <= 0 ? 5 : maxLoginFailures;
-        maxIpFailures = maxIpFailures <= 0 ? 20 : maxIpFailures;
+        maxIpFailures = maxIpFailures <= 0 ? 5 : maxIpFailures;
         lockDuration = lockDuration == null ? Duration.ofMinutes(15) : lockDuration;
     }
 }

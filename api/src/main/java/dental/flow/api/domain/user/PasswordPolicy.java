@@ -4,6 +4,7 @@ import dental.flow.api.boot.exception.DomainException;
 import dental.flow.api.boot.exception.Failures;
 
 import java.util.Locale;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Regra de senha nova: 8 a 72 caracteres (limite do BCrypt), com letra e número, diferente do login.
@@ -23,10 +24,10 @@ public final class PasswordPolicy {
         if (password.length() < MIN_LENGTH) {
             throw new DomainException(Failures.DOMAIN_ERROR, "A senha deve ter pelo menos 8 caracteres.");
         }
-        if (password.length() > MAX_LENGTH) {
-            throw new DomainException(Failures.DOMAIN_ERROR, "A senha deve ter no máximo 72 caracteres.");
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_LENGTH) {
+            throw new DomainException(Failures.DOMAIN_ERROR, "A senha é longa demais. Escolha uma senha mais curta.");
         }
-        if (password.chars().noneMatch(Character::isLetter) || password.chars().noneMatch(Character::isDigit)) {
+        if (password.codePoints().noneMatch(Character::isLetter) || password.codePoints().noneMatch(Character::isDigit)) {
             throw new DomainException(Failures.DOMAIN_ERROR, "A senha deve ter letras e números.");
         }
         if (login != null && password.trim().toLowerCase(Locale.ROOT).equals(login.trim().toLowerCase(Locale.ROOT))) {

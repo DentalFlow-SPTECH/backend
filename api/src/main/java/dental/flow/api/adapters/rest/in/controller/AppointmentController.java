@@ -6,6 +6,8 @@ import dental.flow.api.adapters.rest.in.controller.dto.response.AppointmentRespo
 import dental.flow.api.adapters.rest.in.controller.mapper.AppointmentWebMapper;
 import dental.flow.api.application.service.RegisterAppointmentService;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.exception.DomainException;
+import dental.flow.api.boot.exception.Failures;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -43,11 +45,18 @@ public class AppointmentController {
     @GetMapping
     @Operation(summary = "Listar a agenda por data e dentista")
     public ResponseEntity<ApiResponse<List<AppointmentResponseDTO>>> listByDateAndDentist(
-            @RequestParam LocalDate date,
+            @RequestParam(required = false) LocalDate date,
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
             @RequestParam(required = false) Long dentistId
     ) {
         Long clinicId = ClinicAccess.currentUser().clinicId();
-        List<AppointmentResponseDTO> data = service.listByDateAndDentist(date, clinicId, dentistId);
+        if (date != null && (from != null || to != null)) {
+            throw new DomainException(Failures.DOMAIN_ERROR, "Escolha uma data ou um intervalo.");
+        }
+        List<AppointmentResponseDTO> data = date != null
+                ? service.listByDateAndDentist(date, clinicId, dentistId)
+                : service.listByPeriod(from, to, clinicId, dentistId);
         return ResponseEntity.ok(ApiResponse.ok("Agendamentos consultados com sucesso.", data));
     }
 
@@ -64,8 +73,7 @@ public class AppointmentController {
     @Operation(summary = "Atualizar o status de um agendamento")
     public ResponseEntity<ApiResponse<AppointmentResponseDTO>> updateStatus(@PathVariable Long id,
                                                                             @RequestParam String status) {
-        AppointmentResponseDTO data = service.updateStatus(id, status);
-        ClinicAccess.requireClinic(data.clinicId());
+        AppointmentResponseDTO data = service.updateStatus(id, status, ClinicAccess.requireClinic(null));
         return ResponseEntity.ok(ApiResponse.ok("Status do agendamento atualizado com sucesso.", data));
     }
 }

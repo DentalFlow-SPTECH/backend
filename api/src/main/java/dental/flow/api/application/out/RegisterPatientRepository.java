@@ -12,6 +12,8 @@ public interface RegisterPatientRepository {
 
     Optional<Patient> findById(Long id);
 
+    Optional<Patient> findForUpdate(Long id, Long clinicId);
+
     List<Patient> findByClinicId(Long clinicId);
 
     Patient update(Patient patient);

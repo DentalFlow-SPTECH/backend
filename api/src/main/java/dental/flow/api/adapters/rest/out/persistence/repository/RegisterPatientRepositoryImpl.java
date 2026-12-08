@@ -44,6 +44,11 @@ public class RegisterPatientRepositoryImpl implements RegisterPatientRepository 
     }
 
     @Override
+    public Optional<Patient> findForUpdate(Long id, Long clinicId) {
+        return patientJpaRepository.findByIdAndClinic_Id(id, clinicId).map(PatientPersistenceMapper::toDomain);
+    }
+
+    @Override
     public List<Patient> findByClinicId(Long clinicId) {
         return patientJpaRepository.findByClinic_Id(clinicId)
                 .stream()

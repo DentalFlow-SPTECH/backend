@@ -3,6 +3,7 @@ package dental.flow.api.boot.security;
 import dental.flow.api.adapters.rest.in.controller.*;
 import dental.flow.api.adapters.rest.in.controller.dto.response.MonthlyDashboardResponseDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.response.PatientResponseDTO;
+import dental.flow.api.adapters.rest.out.persistence.repository.RefreshTokenJpaRepository;
 import dental.flow.api.application.in.DailyMapUseCase;
 import dental.flow.api.application.in.InventoryUseCase;
 import dental.flow.api.application.in.QueryMonthlyDashboardUseCase;
@@ -25,6 +26,8 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -48,13 +51,21 @@ class SecurityEndpointsTest {
     @MockitoBean
     private QueryMonthlyDashboardUseCase dashboardUseCase;
     @MockitoBean
+    private dental.flow.api.application.in.QueryClinicOverviewUseCase overviewUseCase;
+    @MockitoBean
     private RegisterPatientService patientService;
+    @MockitoBean
+    private dental.flow.api.application.out.PatientHistoryRepository patientHistory;
+    @MockitoBean
+    private SecurityAuditService audit;
     @MockitoBean
     private InventoryUseCase inventoryUseCase;
     @MockitoBean
     private DailyMapUseCase dailyMapUseCase;
     @MockitoBean
     private AuthService authService;
+    @MockitoBean
+    private RefreshTokenJpaRepository sessions;
     @Autowired
     private JwtService jwtService;
 
@@ -69,11 +80,12 @@ class SecurityEndpointsTest {
         when(userDetailsService.loadUserByUsername("recepcao")).thenReturn(receptionist);
         when(userDetailsService.findByLogin("dentista")).thenReturn(Optional.of(dentist));
         when(userDetailsService.findByLogin("recepcao")).thenReturn(Optional.of(receptionist));
+        when(sessions.existsByTokenHashAndUserIdAndRevokedAtIsNullAndExpiresAtAfter(eq("sessao-de-teste"), any(), any())).thenReturn(true);
     }
 
     @Test
     void shouldAuthenticateWithBearerToken() throws Exception {
-        String token = jwtService.issue(dentist).value();
+        String token = jwtService.issue(dentist, "sessao-de-teste").value();
         mockMvc.perform(get("/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.login").value("dentista"));
@@ -81,7 +93,7 @@ class SecurityEndpointsTest {
 
     @Test
     void shouldApplyRoleFromBearerToken() throws Exception {
-        String token = jwtService.issue(receptionist).value();
+        String token = jwtService.issue(receptionist, "sessao-de-teste").value();
         mockMvc.perform(get("/dashboard").header("Authorization", "Bearer " + token)
                         .param("year", "2026").param("month", "10"))
                 .andExpect(status().isForbidden());
@@ -95,7 +107,7 @@ class SecurityEndpointsTest {
                 .andExpect(status().isUnauthorized());
         DentalFlowUserPrincipal disabled = new DentalFlowUserPrincipal(3L, 10L, null, "Ex", "ex", "x", "RECEPCIONISTA", false);
         when(userDetailsService.findByLogin("ex")).thenReturn(Optional.of(disabled));
-        mockMvc.perform(get("/auth/me").header("Authorization", "Bearer " + jwtService.issue(disabled).value()))
+        mockMvc.perform(get("/auth/me").header("Authorization", "Bearer " + jwtService.issue(disabled, "sessao-de-teste").value()))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -103,7 +115,7 @@ class SecurityEndpointsTest {
     void shouldLoginWithoutAuthenticationAndSetRefreshCookie() throws Exception {
         when(authService.login(org.mockito.ArgumentMatchers.eq("dentista"), org.mockito.ArgumentMatchers.eq("senha123"),
                 org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new AuthService.Session(dentist, jwtService.issue(dentist), "token-de-renovacao"));
+                .thenReturn(new AuthService.Session(dentist, jwtService.issue(dentist, "sessao-de-teste"), "token-de-renovacao"));
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/auth/login")
                         .contentType("application/json").content("{\"login\":\"dentista\",\"password\":\"senha123\"}"))
                 .andExpect(status().isOk())
@@ -151,7 +163,7 @@ class SecurityEndpointsTest {
     @Test
     void shouldAllowReceptionistPatientAccessWithinOwnClinic() throws Exception {
         PatientResponseDTO patient = new PatientResponseDTO(
-                3L, 10L, "Maria", "123", "Rua", "Centro", "01234", null, null, LocalDate.of(1990, 1, 1));
+                3L, 10L, "Maria", "123", "Rua", "Centro", "01234", null, null, LocalDate.of(1990, 1, 1), true);
         when(patientService.getById(3L)).thenReturn(patient);
 
         mockMvc.perform(get("/patient/3").with(user(receptionist)))

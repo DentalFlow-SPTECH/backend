@@ -36,10 +36,18 @@ public class SecurityAuditService {
      * @param detail         texto curto sem dado sensível, como o IP
      */
     public void record(String action, Long affectedUserId, Long actorUserId, String detail) {
+        record("usuario", action, affectedUserId, actorUserId, detail);
+    }
+
+    public void recordMutation(String table, String action, Long recordId, Long actorUserId) {
+        record(table, action, recordId, actorUserId, null);
+    }
+
+    private void record(String table, String action, Long recordId, Long actorUserId, String detail) {
         try {
             AuditEntity audit = new AuditEntity();
-            audit.setTableName("usuario");
-            audit.setRecordId(affectedUserId);
+            audit.setTableName(table);
+            audit.setRecordId(recordId);
             audit.setAction(action);
             audit.setNewValue(detail);
             audit.setUserId(actorUserId);
@@ -47,7 +55,7 @@ public class SecurityAuditService {
             audits.save(audit);
         } catch (RuntimeException exception) {
             // Falha ao auditar não pode derrubar o login; fica registrada no log.
-            log.error("Não foi possível gravar a auditoria {} do usuário {}", action, affectedUserId, exception);
+            log.error("Não foi possível gravar a auditoria {} em {}:{}", action, table, recordId, exception);
         }
     }
 }

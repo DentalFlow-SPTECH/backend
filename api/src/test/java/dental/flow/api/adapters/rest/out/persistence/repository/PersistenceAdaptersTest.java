@@ -148,7 +148,8 @@ class PersistenceAdaptersTest {
 
     @Test
     void shouldCoverAppointmentPersistenceAdapter() {
-        RegisterAppointmentRepositoryImpl adapter = new RegisterAppointmentRepositoryImpl(appointmentJpa);
+        RegisterAppointmentRepositoryImpl adapter = new RegisterAppointmentRepositoryImpl(appointmentJpa,
+                mock(PatientJpaRepository.class), mock(DentistJpaRepository.class), mock(ProcedureJpaRepository.class));
         Appointment appointment = appointment(5L);
         AppointmentEntity entity = new AppointmentEntity(
                 1L, 3L, 2L, 4L, 1L, LocalDateTime.of(2026, 10, 20, 9, 0), "AGENDADO", "Avaliação"
@@ -156,7 +157,7 @@ class PersistenceAdaptersTest {
         entity.setId(5L);
         when(appointmentJpa.saveAndFlush(any())).thenReturn(entity);
         when(appointmentJpa.findById(5L)).thenReturn(Optional.of(entity));
-        when(appointmentJpa.findByClinic_IdAndDentist_IdAndScheduledAtBetween(eq(1L), eq(2L), any(), any())).thenReturn(List.of(entity));
+        when(appointmentJpa.findInPeriod(eq(1L), eq(2L), any(), any())).thenReturn(List.of(entity));
 
         assertEquals("Appointment id:5 registered successfully", adapter.register(appointment));
         assertEquals(5L, adapter.findById(5L).orElseThrow().getId());

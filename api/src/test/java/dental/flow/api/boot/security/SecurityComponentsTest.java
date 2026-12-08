@@ -33,13 +33,13 @@ class SecurityComponentsTest {
     @Test
     void jwtShouldRoundTripAndExpire() {
         JwtService issuer = new JwtService(properties(SECRET), Clock.fixed(NOW, ZoneId.of("UTC")));
-        JwtService.IssuedToken token = issuer.issue(ana);
+        JwtService.IssuedToken token = issuer.issue(ana, "sessao-de-teste");
 
         assertEquals(NOW.plus(Duration.ofMinutes(15)), token.expiresAt());
-        assertEquals(Optional.of("ana"), issuer.loginFrom(token.value()));
+        assertEquals(Optional.of(new JwtService.AccessIdentity("ana", "sessao-de-teste")), issuer.identityFrom(token.value()));
 
         JwtService later = new JwtService(properties(SECRET), Clock.fixed(NOW.plus(Duration.ofMinutes(16)), ZoneId.of("UTC")));
-        assertTrue(later.loginFrom(token.value()).isEmpty());
+        assertTrue(later.identityFrom(token.value()).isEmpty());
     }
 
     @Test
@@ -47,20 +47,20 @@ class SecurityComponentsTest {
         Clock clock = Clock.systemUTC();
         JwtService mine = new JwtService(properties(SECRET), clock);
         JwtService other = new JwtService(properties("outro-segredo-diferente-com-32-bytes!!"), clock);
-        String token = mine.issue(ana).value();
+        String token = mine.issue(ana, "sessao-de-teste").value();
 
-        assertTrue(other.loginFrom(token).isEmpty());
-        assertTrue(mine.loginFrom(token.substring(0, token.length() - 2) + "xx").isEmpty());
-        assertTrue(mine.loginFrom("lixo").isEmpty());
-        assertTrue(mine.loginFrom("").isEmpty());
+        assertTrue(other.identityFrom(token).isEmpty());
+        assertTrue(mine.identityFrom(token.substring(0, token.length() - 2) + "xx").isEmpty());
+        assertTrue(mine.identityFrom("lixo").isEmpty());
+        assertTrue(mine.identityFrom("").isEmpty());
     }
 
     @Test
     void jwtShouldRequireLongSecretOrGenerateOne() {
         assertThrows(IllegalStateException.class, () -> new JwtService(properties("curto"), Clock.systemUTC()));
         JwtService random = new JwtService(properties(""), Clock.systemUTC());
-        assertEquals(Optional.of("ana"), random.loginFrom(random.issue(ana).value()));
-        assertNotNull(new JwtService(properties(null), Clock.systemUTC()).issue(ana).value());
+        assertEquals("ana", random.identityFrom(random.issue(ana, "sessao-aleatoria").value()).orElseThrow().login());
+        assertNotNull(new JwtService(properties(null), Clock.systemUTC()).issue(ana, "sessao-de-teste").value());
     }
 
     @Test
@@ -69,7 +69,7 @@ class SecurityComponentsTest {
         assertEquals(Duration.ofMinutes(15), defaults.accessTokenTtl());
         assertEquals(Duration.ofHours(8), defaults.refreshTokenTtl());
         assertEquals(5, defaults.maxLoginFailures());
-        assertEquals(20, defaults.maxIpFailures());
+        assertEquals(5, defaults.maxIpFailures());
         assertEquals(Duration.ofMinutes(15), defaults.lockDuration());
     }
 
@@ -89,7 +89,7 @@ class SecurityComponentsTest {
         }
         assertTrue(attempts.secondsLocked("outro", "3.3.3.3") > 0);
 
-        clock.now = NOW.plus(Duration.ofMinutes(16));
+        clock.now = NOW.plus(Duration.ofMinutes(15));
         assertEquals(0, attempts.secondsLocked("ana", "3.3.3.3"));
         attempts.recordFailure("ana", "4.4.4.4");
         assertEquals(0, attempts.secondsLocked("ana", "4.4.4.4"));
@@ -127,7 +127,8 @@ class SecurityComponentsTest {
         UserJpaRepository repository = mock(UserJpaRepository.class);
         AuthService authService = mock(AuthService.class);
         SecurityAuditService audit = mock(SecurityAuditService.class);
-        UserAccessService service = new UserAccessService(repository, authService, audit);
+        UserAccessService service = new UserAccessService(repository, authService, audit,
+                mock(dental.flow.api.adapters.rest.out.persistence.repository.DentistJpaRepository.class));
         UserEntity carla = new UserEntity("Carla", "carla", "hash", 10L, "RECEPCIONISTA", true);
         carla.setId(2L);
         UserEntity self = new UserEntity("Dra. Ana", "ana", "hash", 10L, 20L, "DENTISTA", true);

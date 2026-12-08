@@ -6,6 +6,7 @@ import dental.flow.api.adapters.rest.in.controller.dto.response.ProcedureRespons
 import dental.flow.api.adapters.rest.in.controller.mapper.ProcedureWebMapper;
 import dental.flow.api.application.service.RegisterProcedureService;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.security.SecurityAuditService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -18,9 +19,11 @@ import java.util.List;
 @Tag(name = "Procedimentos", description = "Cadastro e consulta dos procedimentos odontológicos")
 public class ProcedureController {
     private final RegisterProcedureService service;
+    private final SecurityAuditService audit;
 
-    public ProcedureController(RegisterProcedureService service) {
+    public ProcedureController(RegisterProcedureService service, SecurityAuditService audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     @PostMapping
@@ -28,6 +31,7 @@ public class ProcedureController {
     public ResponseEntity<ApiResponse<ProcedureResponseDTO>> register(@RequestBody RegisterProcedureRequestDTO requestDTO) {
         ClinicAccess.requireClinic(requestDTO.clinicId());
         ProcedureResponseDTO data = service.register(ProcedureWebMapper.toCommand(requestDTO));
+        audit.recordMutation("procedimento", "CADASTRO_CRIADO", data.id(), ClinicAccess.currentUser().userId());
         return ResponseEntity.status(201).body(ApiResponse.created("Procedimento cadastrado com sucesso.", data));
     }
 
@@ -51,7 +55,9 @@ public class ProcedureController {
     public ResponseEntity<ApiResponse<ProcedureResponseDTO>> update(@PathVariable Long id,
                                                                     @RequestBody RegisterProcedureRequestDTO requestDTO) {
         ClinicAccess.requireClinic(requestDTO.clinicId());
+        ClinicAccess.requireClinic(service.getById(id).clinicId());
         ProcedureResponseDTO data = service.update(id, ProcedureWebMapper.toCommand(requestDTO));
+        audit.recordMutation("procedimento", "CADASTRO_EDITADO", data.id(), ClinicAccess.currentUser().userId());
         return ResponseEntity.ok(ApiResponse.ok("Procedimento atualizado com sucesso.", data));
     }
 }

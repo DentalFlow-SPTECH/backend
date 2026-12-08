@@ -19,6 +19,11 @@ public enum Failures {
             HttpStatus.UNPROCESSABLE_ENTITY,
             "Violação de regra de negócio"
     ),
+    APPOINTMENT_CONFLICT(
+            "AGD001",
+            HttpStatus.CONFLICT,
+            "A agenda do dentista já tem uma consulta nesse intervalo. Escolha outro horário."
+    ),
     NOT_FOUND(
             "NFD001",
             HttpStatus.NOT_FOUND,

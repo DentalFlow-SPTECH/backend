@@ -14,7 +14,8 @@ public record PatientResponseDTO(
         String zipCode,
         String phone,
         String email,
-        LocalDate birthDate
+        LocalDate birthDate,
+        boolean active
 ) {
     public static PatientResponseDTO from(Patient patient) {
         return new PatientResponseDTO(
@@ -27,7 +28,8 @@ public record PatientResponseDTO(
                 patient.getZipCode(),
                 patient.getPhone(),
                 patient.getEmail(),
-                patient.getBirthDate()
+                patient.getBirthDate(),
+                patient.isActive()
         );
     }
 }

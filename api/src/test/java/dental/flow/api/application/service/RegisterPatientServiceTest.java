@@ -34,6 +34,7 @@ class RegisterPatientServiceTest {
         when(repository.existsByClinicIdAndCpf(1L, "123.456.789-00")).thenReturn(false);
         when(repository.register(any())).thenReturn("Patient id:7 registered successfully");
         when(repository.findById(7L)).thenReturn(Optional.of(maria));
+        when(repository.findForUpdate(7L, 1L)).thenReturn(Optional.of(maria));
         when(repository.findByClinicId(1L)).thenReturn(List.of(maria, joao));
         when(repository.update(any())).thenReturn(maria);
 
@@ -51,7 +52,7 @@ class RegisterPatientServiceTest {
         assertThrows(BusinessException.class,
                 () -> service.register(command(1L, "Maria", "123.456.789-00")));
 
-        when(repository.findById(7L)).thenReturn(Optional.of(patient(7L, 1L, "Maria", "111.111.111-11")));
+        when(repository.findForUpdate(7L, 1L)).thenReturn(Optional.of(patient(7L, 1L, "Maria", "111.111.111-11")));
         assertThrows(BusinessException.class,
                 () -> service.update(7L, command(1L, "Maria", "123.456.789-00")));
     }
@@ -59,11 +60,16 @@ class RegisterPatientServiceTest {
     @Test
     void shouldAllowUpdateWhenCpfChangesToUniqueValue() {
         Patient existing = patient(7L, 1L, "Maria", "111.111.111-11");
-        Patient updated = patient(7L, 2L, "Maria", "123.456.789-00");
-        when(repository.findById(7L)).thenReturn(Optional.of(existing));
-        when(repository.existsByClinicIdAndCpf(2L, "123.456.789-00")).thenReturn(false);
-        when(repository.update(any())).thenReturn(updated);
-        assertEquals(2L, service.update(7L, command(2L, "Maria", "123.456.789-00")).clinicId());
+        existing.setActive(false);
+        when(repository.findForUpdate(7L, 1L)).thenReturn(Optional.of(existing));
+        when(repository.existsByClinicIdAndCpf(1L, "123.456.789-00")).thenReturn(false);
+        when(repository.update(any())).thenAnswer(call -> call.getArgument(0));
+        var changed = service.update(7L, command(1L, "Maria", "123.456.789-00"));
+        assertEquals(1L, changed.clinicId());
+        assertEquals(false, changed.active());
+        assertThrows(NotFoundException.class, () -> service.update(7L, command(2L, "Maria", "123.456.789-00")));
+        assertEquals(true, service.setActive(7L, 1L, true).active());
+        assertEquals(true, service.setActive(7L, 1L, true).active());
     }
 
     @Test

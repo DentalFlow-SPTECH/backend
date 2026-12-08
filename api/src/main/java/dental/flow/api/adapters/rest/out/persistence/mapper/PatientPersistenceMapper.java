@@ -18,6 +18,7 @@ public class PatientPersistenceMapper {
                 entity.getBirthDate()
         );
         patient.setId(entity.getId());
+        patient.setActive(entity.isActive());
         return patient;
     }
 
@@ -34,6 +35,7 @@ public class PatientPersistenceMapper {
                 patient.getBirthDate()
         );
         entity.setId(patient.getId());
+        entity.setActive(patient.isActive());
         return entity;
     }
 }

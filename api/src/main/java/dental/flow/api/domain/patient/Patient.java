@@ -7,6 +7,15 @@ import java.time.LocalDate;
 import java.util.Locale;
 
 public class Patient {
+    private boolean active = true;
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
     private Long id;
     private Long clinicId;
     private String name;

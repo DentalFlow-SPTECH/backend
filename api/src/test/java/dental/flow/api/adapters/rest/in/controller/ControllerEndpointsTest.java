@@ -47,6 +47,8 @@ class ControllerEndpointsTest {
     @Mock
     private QueryMonthlyDashboardUseCase dashboardUseCase;
     @Mock
+    private dental.flow.api.application.in.QueryClinicOverviewUseCase overviewUseCase;
+    @Mock
     private dental.flow.api.boot.security.UserAccessService userAccessService;
 
     private MockMvc mockMvc;
@@ -59,14 +61,16 @@ class ControllerEndpointsTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, principal.getPassword(), principal.getAuthorities())
         );
+        var audit = org.mockito.Mockito.mock(dental.flow.api.boot.security.SecurityAuditService.class);
         mockMvc = standaloneSetup(
                 new UserController(userUseCase, userAccessService),
-                new ClinicController(clinicService),
-                new DentistController(dentistService),
-                new PatientController(patientService),
-                new ProcedureController(procedureService),
+                new ClinicController(clinicService, audit),
+                new DentistController(dentistService, audit),
+                new PatientController(patientService, org.mockito.Mockito.mock(dental.flow.api.application.out.PatientHistoryRepository.class),
+                        audit),
+                new ProcedureController(procedureService, audit),
                 new AppointmentController(appointmentService),
-                new DashboardController(dashboardUseCase)
+                new DashboardController(dashboardUseCase, overviewUseCase)
         ).setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
@@ -128,7 +132,7 @@ class ControllerEndpointsTest {
     void shouldPerformEveryPatientEndpoint() throws Exception {
         PatientResponseDTO response = new PatientResponseDTO(
                 3L, 1L, "Maria", "123.456.789-00", "Rua B", "Centro", "01234-567",
-                "11988888888", "maria@email.com", LocalDate.of(1990, 1, 1)
+                "11988888888", "maria@email.com", LocalDate.of(1990, 1, 1), true
         );
         when(patientService.register(any())).thenReturn(response);
         when(patientService.getById(3L)).thenReturn(response);
@@ -181,7 +185,7 @@ class ControllerEndpointsTest {
         when(appointmentService.getById(5L)).thenReturn(response);
         when(appointmentService.listByDateAndDentist(LocalDate.of(2026, 10, 22), 1L, 2L)).thenReturn(List.of(response));
         when(appointmentService.update(eq(5L), any())).thenReturn(response);
-        when(appointmentService.updateStatus(5L, "CONFIRMADO")).thenReturn(response);
+        when(appointmentService.updateStatus(5L, "CONFIRMADO", 1L)).thenReturn(response);
 
         String body = """
                 {"clinicId":1,"patientId":3,"dentistId":2,"procedureId":4,"userId":1,
@@ -209,6 +213,18 @@ class ControllerEndpointsTest {
                 .andExpect(jsonPath("$.data.year").value(2026))
                 .andExpect(jsonPath("$.data.summary.totalOutflows").value(0))
                 .andExpect(jsonPath("$.data.breakdown").isEmpty());
+    }
+
+    @Test
+    void shouldServeOverviewForTheUserClinicOnly() throws Exception {
+        when(overviewUseCase.query(2026, 10, 1L, 3L)).thenReturn(new dental.flow.api.adapters.rest.in.controller.dto.response.ClinicOverviewResponseDTO(
+                2026, 10, 3L, java.time.LocalDate.of(2026, 10, 28), "IN_PROGRESS", null, null, null, null, null, null,
+                List.of(), List.of(), List.of(), List.of(), java.math.BigDecimal.ZERO, null, null, null));
+
+        mockMvc.perform(get("/dashboard/overview").param("year", "2026").param("month", "10").param("dentistId", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.dentistId").value(3));
     }
 
     @Test

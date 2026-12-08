@@ -1,6 +1,7 @@
 package dental.flow.api.adapters.rest.in.controller;
 
 import dental.flow.api.adapters.rest.in.controller.dto.request.RegisterUserRequestDTO;
+import dental.flow.api.adapters.rest.in.controller.dto.request.UpdateUserRequestDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.response.ApiResponse;
 import dental.flow.api.adapters.rest.in.controller.dto.response.RegisterUserResponseDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.response.UserSummaryResponseDTO;
@@ -29,6 +30,14 @@ public class UserController {
         this.userAccessService = userAccessService;
     }
 
+    @PutMapping("/{id}")
+    @Operation(summary = "Editar nome e perfil de acesso de um usuário da clínica")
+    public ResponseEntity<ApiResponse<UserSummaryResponseDTO>> update(@PathVariable Long id, @RequestBody UpdateUserRequestDTO body) {
+        UserSummaryResponseDTO data = UserSummaryResponseDTO.from(userAccessService.updateProfile(
+                ClinicAccess.currentUser(), id, body.name(), body.accessLevel(), body.dentistId()));
+        return ResponseEntity.ok(ApiResponse.ok("Perfil de acesso atualizado.", data));
+    }
+
     @GetMapping
     @Operation(summary = "Listar os acessos da clínica")
     public ResponseEntity<ApiResponse<List<UserSummaryResponseDTO>>> list() {
@@ -50,6 +59,7 @@ public class UserController {
     public ResponseEntity<ApiResponse<RegisterUserResponseDTO>> register(@RequestBody RegisterUserRequestDTO requestDTO) {
         ClinicAccess.requireClinic(requestDTO.clinicId());
         RegisterUserResponseDTO data = registerUserUseCase.register(UserWebMapper.toCommand(requestDTO));
+        userAccessService.recordRegistration(ClinicAccess.currentUser(), requestDTO.login());
         ApiResponse<RegisterUserResponseDTO> response = ApiResponse.created("Usuário cadastrado com sucesso.", data);
         return ResponseEntity.status(201).body(response);
     }

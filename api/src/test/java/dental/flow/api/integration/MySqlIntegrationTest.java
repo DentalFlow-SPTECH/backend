@@ -23,7 +23,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Sobe a API inteira contra um MySQL 8.4 de verdade: o Flyway cria o esquema do zero (V1, V2), carrega os dados
+ * Sobe a API inteira contra um MySQL 8.4 de verdade: o Flyway cria o esquema do zero e carrega os dados
  * fictícios da demo (V100, só nos testes) e o Hibernate valida o mapeamento. Os testes falam HTTP como o frontend.
  * Sem Docker na máquina, a classe é pulada; no GitHub Actions ela roda.
  */
@@ -31,11 +31,13 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(classes = ApiApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.flyway.locations=classpath:db/migration,classpath:db/testdata",
         "dentalflow.security.jwt-secret=segredo-dos-testes-de-integracao-32-bytes",
+        "server.forward-headers-strategy=framework",
 })
 class MySqlIntegrationTest {
     @Container
     @ServiceConnection
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4").withDatabaseName("dentalFlow");
+    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
+            .withDatabaseName("dentalFlow").withStartupTimeoutSeconds(180);
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
@@ -90,10 +92,41 @@ class MySqlIntegrationTest {
     @Test
     void schemaComesFromFlywayAndMatchesEntities() {
         List<String> versions = jdbc.queryForList("select version from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertEquals(List.of("1", "2", "100"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "100"), versions);
         assertEquals(3, jdbc.queryForObject("select count(*) from dentista where id_clinica = 1", Integer.class));
         assertEquals("year", jdbc.queryForObject("select data_type from information_schema.columns where table_schema = database() "
                 + "and table_name = 'vw_dashboard_mensal' and column_name = 'ano'", String.class));
+    }
+
+    @Test
+    void preferencesPersistForTheAuthenticatedAccountOnly() throws Exception {
+        String path = "/auth/preferences";
+        assertEquals(401, call("GET", path, null, null).status());
+        String dentist = token("ana");
+        String receptionist = token("carla");
+        Map<String, Object> defaults = Map.of("textScale", 100, "theme", "LIGHT", "vlibrasEnabled", false);
+        Reply initial = call("GET", path, dentist, null);
+        assertEquals(200, initial.status(), initial.body());
+        assertEquals(defaults, initial.json("$.data"));
+
+        Reply invalid = call("PUT", path, dentist, """
+                {"textScale":250,"theme":"DARK","vlibrasEnabled":true}
+                """);
+        assertEquals(400, invalid.status(), invalid.body());
+        Reply updated = call("PUT", path, dentist, """
+                {"textScale":125,"theme":"CONTRAST","vlibrasEnabled":true}
+                """);
+        Map<String, Object> selected = Map.of("textScale", 125, "theme", "CONTRAST", "vlibrasEnabled", true);
+        assertEquals(200, updated.status(), updated.body());
+        assertEquals(selected, updated.json("$.data"));
+        assertEquals(selected, call("GET", path, token("ana"), null).json("$.data"));
+        assertEquals(defaults, call("GET", path, receptionist, null).json("$.data"));
+
+        Reply reset = call("PUT", path, dentist, """
+                {"textScale":100,"theme":"LIGHT","vlibrasEnabled":false}
+                """);
+        assertEquals(200, reset.status(), reset.body());
+        assertEquals(defaults, call("GET", path, dentist, null).json("$.data"));
     }
 
     @Test
@@ -128,20 +161,25 @@ class MySqlIntegrationTest {
         Reply second = login("ana", "senha123");
         String secondCookie = cookieValue(second.refreshCookie().orElseThrow());
         assertEquals(204, call("POST", "/auth/logout", null, null, "Cookie", secondCookie, "X-Requested-With", "XMLHttpRequest").status());
+        assertEquals(401, call("GET", "/auth/me", second.json("$.data.accessToken"), null).status());
         assertEquals(401, call("POST", "/auth/refresh", null, null, "Cookie", secondCookie, "X-Requested-With", "XMLHttpRequest").status());
     }
 
     @Test
     void wrongPasswordsLockTheLoginWithRetryAfter() throws Exception {
+        String ip = "192.0.2.40";
+        String malformedLogin = "{\"login\":\"fantasma\",\"password\":\"errada99\"}";
         for (int i = 0; i < 5; i++) {
-            Reply wrong = login("fantasma", "errada99");
+            Reply wrong = call("POST", "/auth/login", null, malformedLogin, "X-Forwarded-For", ip);
             assertEquals(401, wrong.status());
             assertEquals("Usuário ou senha inválidos.", wrong.json("$.message"));
         }
-        Reply locked = login("fantasma", "errada99");
+        Reply locked = call("POST", "/auth/login", null, malformedLogin, "X-Forwarded-For", "192.0.2.41");
         assertEquals(429, locked.status());
         assertEquals("AUTH004", locked.json("$.code"));
         assertTrue(Integer.parseInt(locked.headers().get("retry-after").getFirst()) > 0);
+        assertEquals(429, call("POST", "/auth/login", null,
+                "{\"login\":\"outro-fantasma\",\"password\":\"errada99\"}", "X-Forwarded-For", ip).status());
         assertEquals(401, call("GET", "/patient?clinicId=1", null, null).status());
         assertEquals(401, call("GET", "/patient?clinicId=1", "token-falso", null).status());
     }
@@ -175,9 +213,46 @@ class MySqlIntegrationTest {
         Reply day = call("GET", "/appointment?date=2027-01-11", carla, null);
         assertTrue(day.<List<Integer>>json("$.data[*].id").contains(appointmentId));
 
+        Reply week = call("GET", "/appointment?from=2027-01-11&to=2027-01-17&dentistId=1", carla, null);
+        assertEquals(200, week.status(), week.body());
+        assertTrue(week.<List<Integer>>json("$.data[*].id").contains(appointmentId));
+        assertEquals(422, call("GET", "/appointment?from=2027-01-01&to=2027-02-01", carla, null).status());
+        Reply overlaps = call("POST", "/appointment", carla, """
+                {"clinicId":1,"patientId":%d,"dentistId":1,"procedureId":1,
+                 "scheduledAt":"2027-01-11T09:05:00","status":"AGENDADO"}""".formatted(patientId));
+        assertEquals(409, overlaps.status(), overlaps.body());
+        assertEquals("AGD001", overlaps.json("$.code"));
+
+        Reply off = call("PATCH", "/patient/" + patientId + "/status?active=false", carla, null);
+        assertEquals(200, off.status(), off.body());
+        assertEquals(false, off.<Boolean>json("$.data.active"));
+        Reply inactiveBooking = call("POST", "/appointment", carla, """
+                {"clinicId":1,"patientId":%d,"dentistId":1,"procedureId":1,
+                 "scheduledAt":"2027-01-11T12:00:00","status":"AGENDADO"}""".formatted(patientId));
+        assertEquals(422, inactiveBooking.status(), inactiveBooking.body());
+        Reply history = call("GET", "/patient/" + patientId + "/history", carla, null);
+        assertEquals(200, history.status(), history.body());
+        assertEquals(appointmentId, history.<Integer>json("$.data.visits[0].id"));
+        assertTrue(history.<List<?>>json("$.data.payments").isEmpty());
+        assertEquals(200, call("PATCH", "/patient/" + patientId + "/status?active=true", carla, null).status());
+
         assertEquals(403, call("GET", "/dashboard?year=2026&month=10", carla, null).status());
         assertEquals(403, call("GET", "/user", carla, null).status());
         assertEquals(403, call("GET", "/inventory/products?clinicId=1", carla, null).status());
+    }
+
+    @Test
+    void simultaneousBookingsOfTheSameDentistLeaveOneAppointment() throws Exception {
+        String carla = token("carla");
+        String booking = """
+                {"clinicId":1,"patientId":%d,"dentistId":2,"procedureId":1,
+                 "scheduledAt":"2027-01-25T11:00:00","status":"AGENDADO"}""";
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> call("POST", "/appointment", carla, booking.formatted(1)));
+            var second = pool.submit(() -> call("POST", "/appointment", carla, booking.formatted(2)));
+            var replies = List.of(first.get(), second.get());
+            assertEquals(List.of(201, 409), replies.stream().map(Reply::status).sorted().toList(), replies.toString());
+        }
     }
 
     @Test
@@ -209,6 +284,45 @@ class MySqlIntegrationTest {
     }
 
     @Test
+    void ownerOverviewMatchesTheDemoMonth() throws Exception {
+        String ana = token("ana");
+        Reply overview = call("GET", "/dashboard/overview?year=2026&month=10", ana, null);
+        assertEquals(200, overview.status(), overview.body());
+        assertEquals(40750.0, overview.<Number>json("$.data.current.gross").doubleValue());
+        assertEquals(26445.5, overview.<Number>json("$.data.current.realResult").doubleValue(), 0.001);
+        assertEquals(60095.0, overview.<Number>json("$.data.previous.gross").doubleValue());
+        assertEquals(10, overview.<Integer>json("$.data.lost.noShows"));
+        assertEquals(7, overview.<Integer>json("$.data.lost.cancellations"));
+        assertEquals(4630.0, overview.<Number>json("$.data.lost.value").doubleValue());
+        assertEquals(49, overview.<Integer>json("$.data.patients.attended"));
+        assertEquals(0, overview.<Integer>json("$.data.patients.newPatients"));
+        assertEquals(49, overview.<Integer>json("$.data.patients.recurring"));
+        assertNull(overview.json("$.data.previousYear.gross"));
+        assertEquals("Dra. Júlia Costa", overview.json("$.data.dentists[0].name"));
+        assertEquals(51, overview.<Integer>json("$.data.dentists[0].visits"));
+        assertEquals("Restauração", overview.json("$.data.procedures[0].name"));
+        assertEquals("CARTAO", overview.json("$.data.payments[0].code"));
+        assertEquals(14769.0, overview.<Number>json("$.data.payments[0].value").doubleValue());
+        assertEquals(605.0, overview.<Number>json("$.data.cardFees").doubleValue());
+        assertEquals(12, overview.<List<?>>json("$.data.trend").size());
+        assertNull(overview.json("$.data.trend[0].gross"), "novembro de 2025 não tem mapa");
+        assertEquals(6, overview.<Integer>json("$.data.pending.openMaps.count"));
+        assertEquals(10, overview.<Integer>json("$.data.lastMonthWithData.month"));
+
+        Reply julia = call("GET", "/dashboard/overview?year=2026&month=10&dentistId=3", ana, null);
+        assertEquals(18120.0, julia.<Number>json("$.data.current.gross").doubleValue());
+        assertNull(julia.json("$.data.current.realResult"));
+        assertEquals(1, julia.<List<?>>json("$.data.dentists").size());
+
+        String olga = token("olga");
+        Reply foreign = call("GET", "/dashboard/overview?year=2026&month=10", olga, null);
+        assertEquals(403, foreign.status(), "recepção não vê o painel");
+        assertEquals(403, call("GET", "/dashboard/overview?year=2026&month=10", token("carla"), null).status());
+        assertEquals(200, call("GET", "/dashboard/recall?offset=0&limit=20", ana, null).status());
+        assertEquals(400, call("GET", "/dashboard/overview?year=2026&month=13", ana, null).status() / 100 * 100);
+    }
+
+    @Test
     void otherClinicDataStaysInvisible() throws Exception {
         String olga = token("olga");
         assertEquals(403, call("GET", "/patient?clinicId=1", olga, null).status());
@@ -232,7 +346,9 @@ class MySqlIntegrationTest {
         Reply changed = call("PUT", "/auth/password", access, "{\"currentPassword\":\"senha123\",\"newPassword\":\"novaSenha2027\"}");
         assertEquals(200, changed.status(), changed.body());
         assertTrue(changed.refreshCookie().isPresent(), "a sessão atual recebe um cookie novo");
+        assertEquals(401, call("GET", "/auth/me", access, null).status());
         assertEquals(401, call("POST", "/auth/refresh", null, null, "Cookie", oldCookie, "X-Requested-With", "XMLHttpRequest").status());
+        assertEquals(200, call("GET", "/auth/me", changed.json("$.data.accessToken"), null).status());
         assertEquals(401, login("teste", "senha123").status());
         assertEquals(200, login("teste", "novaSenha2027").status());
         assertTrue(jdbc.queryForObject("select count(*) from auditoria where acao = 'SENHA_ALTERADA'", Integer.class) >= 1);

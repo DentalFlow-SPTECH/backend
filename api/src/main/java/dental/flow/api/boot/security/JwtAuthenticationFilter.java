@@ -1,5 +1,6 @@
 package dental.flow.api.boot.security;
 
+import dental.flow.api.adapters.rest.out.persistence.repository.RefreshTokenJpaRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,6 +12,8 @@ import org.springframework.security.web.authentication.WebAuthenticationDetailsS
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.LocalDateTime;
 
 /**
  * Lê "Authorization: Bearer <token>", valida o JWT e carrega o usuário do banco a cada requisição, para que um
@@ -21,10 +24,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String PREFIX = "Bearer ";
     private final JwtService jwtService;
     private final DatabaseUserDetailsService users;
+    private final RefreshTokenJpaRepository sessions;
+    private final Clock clock;
 
-    public JwtAuthenticationFilter(JwtService jwtService, DatabaseUserDetailsService users) {
+    public JwtAuthenticationFilter(JwtService jwtService, DatabaseUserDetailsService users, RefreshTokenJpaRepository sessions, Clock clock) {
         this.jwtService = jwtService;
         this.users = users;
+        this.sessions = sessions;
+        this.clock = clock;
     }
 
     @Override
@@ -32,9 +39,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (header != null && header.startsWith(PREFIX) && SecurityContextHolder.getContext().getAuthentication() == null) {
-            jwtService.loginFrom(header.substring(PREFIX.length()).trim())
-                    .flatMap(users::findByLogin)
-                    .filter(DentalFlowUserPrincipal::isEnabled)
+            jwtService.identityFrom(header.substring(PREFIX.length()).trim())
+                    .flatMap(identity -> users.findByLogin(identity.login())
+                            .filter(DentalFlowUserPrincipal::isEnabled)
+                            .filter(user -> sessions.existsByTokenHashAndUserIdAndRevokedAtIsNullAndExpiresAtAfter(
+                                    identity.sessionRef(), user.userId(), LocalDateTime.now(clock))))
                     .ifPresent(user -> {
                         UsernamePasswordAuthenticationToken authentication =
                                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
