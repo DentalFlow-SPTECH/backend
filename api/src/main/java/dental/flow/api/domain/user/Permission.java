@@ -31,7 +31,10 @@ public enum Permission {
     MAP_READ(true),
     MAP_CREATE(true, MAP_READ, AGENDA_READ),
     MAP_EDIT(true, MAP_READ, PATIENT_READ),
-    MAP_CLOSE(true, MAP_READ);
+    MAP_CLOSE(true, MAP_READ),
+    CLAIM_READ,
+    CLAIM_CREATE(CLAIM_READ),
+    CLAIM_UPDATE(CLAIM_READ);
 
     private final boolean needsDentist;
     private final List<Permission> requires;

@@ -19,6 +19,9 @@ sh ./mvnw spring-boot:run
 | `GET /dashboard/overview?year=&month=&dentistId=` | Painel da clínica autenticada para quem tem `DASHBOARD_READ`. Resultado real deduz as saídas de materiais do saldo dos mapas. A série tem 12 meses e o filtro por dentista omite o resultado real por não haver rateio do material. Os detalhes das pendências exigem acesso às áreas correspondentes. |
 | `GET /dashboard/recall?offset=&limit=` | Pacientes ativos com último atendimento há mais de seis meses e sem agendamento em aberto a partir da data atual. A primeira página também aparece no Painel. |
 | `GET /dashboard?year=&month=` | Contrato mensal anterior, baseado na view, continua disponível para consumidores existentes. |
+| `GET /insurance-claims`, `GET /insurance-claims/{id}` e `GET /insurance-claims/summary` | Lista, histórico e indicadores de cobranças da clínica para quem tem `CLAIM_READ`. Lista e indicadores usam `year`, `month` e o `dentistId` opcional para filtrar pela data do atendimento. |
+| `GET /insurance-claims/eligible` e `POST /insurance-claims` | Consulta e registra cobranças para atendimentos com forma de pagamento Convênio em mapas fechados. A criação exige `CLAIM_CREATE` e admite uma cobrança por atendimento. |
+| `PUT /insurance-claims/{id}` e `POST /insurance-claims/{id}/events` | Atualização com `CLAIM_UPDATE` e controle por `version`. O histórico registra envio, retorno, glosa, recurso, recuperação e encerramento. Conflitos retornam HTTP 409 com código `CNV001`. |
 | `GET /appointment?from=&to=` | Período inclusivo com até 31 dias. O parâmetro `dentistId` é opcional. `date` continua disponível para um único dia. |
 | `POST /appointment` e `PUT /appointment/{id}` | Para uma nova reserva, a API valida os cadastros e bloqueia o horário do dentista em transação. Conflito retorna HTTP 409 com código `AGD001`. A edição preserva a situação quando o corpo omite `status`. Alterar `status` exige a permissão da ação. |
 | `PATCH /patient/{id}/status?active=` e `GET /patient/{id}/history` | Altera a situação sem apagar a ficha. O histórico inclui pagamentos dos mapas do dia para quem recebe `PATIENT_PAYMENTS`. |
@@ -31,6 +34,8 @@ sh ./mvnw spring-boot:run
 O login bloqueia por 15 minutos após cinco falhas associadas ao mesmo login ou ao mesmo IP. O nginx repassa o endereço do cliente à API. Os limites podem ser definidos por `DENTALFLOW_SECURITY_MAX_LOGIN_FAILURES` e `DENTALFLOW_SECURITY_MAX_IP_FAILURES`.
 
 O login, a renovação e `/auth/me` enviam `permissions` com as operações autorizadas. A migração Flyway V6 guarda as concessões e retiradas de cada conta na tabela `permissao_usuario`. Contas sem personalizações partem do padrão do perfil. Mapa do dia exige vínculo com dentista. A gestão de outros acessos exige perfil Dentista.
+
+O Flyway V7 cria `cobranca_convenio` e `cobranca_convenio_evento`. Valores da cobrança, glosa e recuperação são armazenados com duas casas decimais. O resumo soma a parte glosada ainda pendente e o saldo encerrado em indicadores distintos. Cobranças sem valor informado aparecem na contagem e ficam fora da soma.
 
 ## Imagem Docker e GitHub Actions
 

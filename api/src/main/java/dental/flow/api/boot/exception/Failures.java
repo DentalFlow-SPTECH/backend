@@ -24,6 +24,11 @@ public enum Failures {
             HttpStatus.CONFLICT,
             "A agenda do dentista já tem uma consulta nesse intervalo. Escolha outro horário."
     ),
+    CLAIM_CONFLICT(
+            "CNV001",
+            HttpStatus.CONFLICT,
+            "Conflito ao registrar a cobrança do convênio."
+    ),
     NOT_FOUND(
             "NFD001",
             HttpStatus.NOT_FOUND,

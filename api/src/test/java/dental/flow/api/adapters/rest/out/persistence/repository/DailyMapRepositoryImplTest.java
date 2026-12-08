@@ -81,6 +81,7 @@ class DailyMapRepositoryImplTest {
     @Test
     void shouldFindListCheckExistenceAndCloseMap() {
         when(maps.findByIdAndClinicIdAndDentistId(1L, 2L, 3L)).thenReturn(Optional.of(entity));
+        when(maps.findForUpdateByIdAndClinicIdAndDentistId(1L, 2L, 3L)).thenReturn(Optional.of(entity));
         when(maps.findByClinicIdAndDentistIdAndDate(2L, 3L, entity.getDate())).thenReturn(Optional.of(entity));
         when(maps.findByClinicIdAndDentistIdAndDateBetweenOrderByDate(
                 2L, 3L, entity.getDate(), entity.getDate())).thenReturn(List.of(entity));

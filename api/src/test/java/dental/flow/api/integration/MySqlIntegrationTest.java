@@ -92,7 +92,7 @@ class MySqlIntegrationTest {
     @Test
     void schemaComesFromFlywayAndMatchesEntities() {
         List<String> versions = jdbc.queryForList("select version from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "100"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "100"), versions);
         assertEquals(3, jdbc.queryForObject("select count(*) from dentista where id_clinica = 1", Integer.class));
         assertEquals("year", jdbc.queryForObject("select data_type from information_schema.columns where table_schema = database() "
                 + "and table_name = 'vw_dashboard_mensal' and column_name = 'ano'", String.class));
@@ -367,6 +367,108 @@ class MySqlIntegrationTest {
         assertEquals(200, login("ativacao", "senha123").status());
         assertEquals(422, call("PATCH", "/user/1/status?active=false", ana, null).status(), "não pode desativar a própria conta");
         assertEquals(404, call("PATCH", "/user/90/status?active=false", ana, null).status(), "usuário de outra clínica não aparece");
+    }
+
+    @Test
+    void insuranceClaimsTrackProofDenialsAppealsAndConfirmedLossByProcedure() throws Exception {
+        String ana = token("ana");
+        String base = "/insurance-claims";
+        String period = "?year=2026&month=10";
+        assertEquals(403, call("GET", base + period, token("carla"), null).status());
+        assertEquals(422, call("GET", base + "?year=2026&month=13", ana, null).status());
+        Reply eligible = call("GET", base + "/eligible" + period, ana, null);
+        assertEquals(200, eligible.status(), eligible.body());
+        List<Integer> visits = eligible.json("$.data[*].id");
+        assertTrue(visits.size() >= 4);
+
+        String fixture = """
+                {"visitId":%d,"details":{"operator":"Convênio Integração","guide":"GUIA-001","amount":400,
+                 "missingDocuments":"Radiografia de controle","deadline":"2026-12-20"}}
+                """.formatted(visits.getFirst());
+        Reply opened = call("POST", base, ana, fixture);
+        assertEquals(201, opened.status(), opened.body());
+        int id = opened.json("$.data.item.claim.id");
+        String path = base + "/" + id;
+        assertEquals("AGUARDANDO_COMPROVANTES", opened.json("$.data.item.claim.status"));
+        assertEquals("CRIADA", opened.json("$.data.history[0].action"));
+        assertEquals(409, call("POST", base, ana, fixture).status());
+        assertEquals(400, call("POST", base, ana, "{}").status());
+        assertEquals(404, call("POST", base, ana, fixture.replace("\"visitId\":" + visits.getFirst(), "\"visitId\":999999")).status());
+        assertEquals(422, claimEvent(path, ana, 0, "ENVIAR", null, null).status());
+
+        Reply unknown = call("POST", base, ana, """
+                {"visitId":%d,"details":{"procedure":"Procedimento de teste","operator":"Convênio Integração",
+                 "missingDocuments":"Documento pendente"}}
+                """.formatted(visits.get(1)));
+        assertEquals(201, unknown.status(), unknown.body());
+        assertNull(unknown.json("$.data.item.claim.details.amount"));
+        Reply summary = call("GET", base + "/summary" + period, ana, null);
+        assertEquals(400.0, summary.<Number>json("$.data.totals.documents.amount").doubleValue());
+        assertEquals(2, summary.<Integer>json("$.data.totals.documents.count"));
+        assertEquals(1, summary.<Integer>json("$.data.totals.documentsWithoutAmount"));
+        assertTrue(summary.<List<Integer>>json("$.data.priorities[*].claim.id").contains(id));
+        assertEquals(2, call("GET", base + period, ana, null).<List<?>>json("$.data").size());
+
+        String ready = """
+                {"version":0,"details":{"operator":"Convênio Integração","guide":"GUIA-001","amount":400}}
+                """;
+        assertEquals(200, call("PUT", path, ana, ready).status());
+        assertEquals(409, call("PUT", path, ana, ready).status());
+        assertEquals(200, claimEvent(path, ana, 1, "ENVIAR", null, "Protocolo 021").status());
+        assertEquals(422, claimEvent(path, ana, 2, "REGISTRAR_GLOSA", 401, "Comprovante solicitado").status());
+        assertEquals(422, claimEvent(path, ana, 2, "REGISTRAR_GLOSA", 150, null).status());
+        Reply refused = claimEvent(path, ana, 2, "REGISTRAR_GLOSA", 150, "Comprovante solicitado");
+        assertEquals(200, refused.status(), refused.body());
+        assertEquals(400.0, refused.<Number>json("$.data.item.claim.details.amount").doubleValue());
+        assertEquals(150.0, refused.<Number>json("$.data.item.claim.denied").doubleValue());
+        assertEquals(200, claimEvent(path, ana, 3, "REGISTRAR_RECURSO", null, "Protocolo do recurso").status());
+        assertEquals(150.0, call("GET", base + "/summary" + period, ana, null).<Number>json("$.data.totals.openDenials.amount").doubleValue());
+        assertEquals(422, claimEvent(path, ana, 4, "REGISTRAR_RECUPERACAO", 151, null).status());
+        Reply recovered = claimEvent(path, ana, 4, "REGISTRAR_RECUPERACAO", 70, null);
+        assertEquals(200, recovered.status(), recovered.body());
+        assertEquals(80.0, call("GET", base + "/summary" + period, ana, null).<Number>json("$.data.totals.openDenials.amount").doubleValue());
+        assertEquals(422, claimEvent(path, ana, 5, "ENCERRAR", null, null).status());
+        assertEquals(200, claimEvent(path, ana, 5, "ENCERRAR", null, "Saldo recusado no retorno final.").status());
+        assertEquals(422, claimEvent(path, ana, 6, "REGISTRAR_RECUPERACAO", 10, null).status());
+        Reply finalSummary = call("GET", base + "/summary" + period, ana, null);
+        assertEquals(80.0, finalSummary.<Number>json("$.data.totals.confirmedLoss.amount").doubleValue());
+        assertEquals(0.0, finalSummary.<Number>json("$.data.totals.openDenials.amount").doubleValue());
+        assertEquals(7, call("GET", path, ana, null).<List<?>>json("$.data.history").size());
+
+        int fullyDenied = createReadyClaim(base, ana, visits.get(2));
+        String fullyDeniedPath = base + "/" + fullyDenied;
+        assertEquals(200, claimEvent(fullyDeniedPath, ana, 0, "ENVIAR", null, null).status());
+        assertEquals(200, claimEvent(fullyDeniedPath, ana, 1, "REGISTRAR_GLOSA", 200, "Glosa total").status());
+        Reply fullyRecovered = claimEvent(fullyDeniedPath, ana, 2, "REGISTRAR_RECUPERACAO", 200, null);
+        assertEquals("RECUPERADA", fullyRecovered.json("$.data.item.claim.status"));
+        String acceptedPath = base + "/" + createReadyClaim(base, ana, visits.get(3));
+        assertEquals(200, claimEvent(acceptedPath, ana, 0, "ENVIAR", null, null).status());
+        assertEquals("SEM_GLOSA", claimEvent(acceptedPath, ana, 1, "REGISTRAR_SEM_GLOSA", null, null).json("$.data.item.claim.status"));
+
+        jdbc.update("insert into permissao_usuario (id_usuario, permissao, concedida) values (90, 'CLAIM_READ', true)");
+        try {
+            String olga = token("olga");
+            assertEquals(404, call("GET", path, olga, null).status());
+            assertEquals(List.of(), call("GET", base + period, olga, null).json("$.data"));
+            assertEquals(403, call("GET", base + "/eligible" + period, olga, null).status());
+            assertEquals(403, claimEvent(path, olga, 6, "ENCERRAR", null, "Teste de escopo").status());
+        } finally {
+            jdbc.update("delete from permissao_usuario where id_usuario = 90 and permissao = 'CLAIM_READ'");
+        }
+    }
+
+    private int createReadyClaim(String base, String token, int visitId) throws Exception {
+        Reply created = call("POST", base, token, """
+                {"visitId":%d,"details":{"operator":"Convênio Integração","guide":"GUIA-002","amount":200}}
+                """.formatted(visitId));
+        assertEquals(201, created.status(), created.body());
+        return created.json("$.data.item.claim.id");
+    }
+
+    private Reply claimEvent(String path, String token, int version, String action, Integer amount, String note) throws Exception {
+        return call("POST", path + "/events", token,
+                "{\"version\":%d,\"action\":\"%s\",\"amount\":%s,\"note\":%s}".formatted(version, action, amount,
+                        note == null ? "null" : "\"" + note + "\""));
     }
 
     @Test

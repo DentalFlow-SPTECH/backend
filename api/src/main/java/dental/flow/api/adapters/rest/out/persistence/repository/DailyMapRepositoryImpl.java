@@ -2,6 +2,8 @@ package dental.flow.api.adapters.rest.out.persistence.repository;
 
 import dental.flow.api.adapters.rest.out.persistence.entity.*;
 import dental.flow.api.application.out.DailyMapRepository;
+import dental.flow.api.boot.exception.BusinessException;
+import dental.flow.api.boot.exception.Failures;
 import dental.flow.api.domain.dailymap.DailyMap;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,7 +39,14 @@ public class DailyMapRepositoryImpl implements DailyMapRepository {
     @Override
     @Transactional
     public DailyMap save(DailyMap map, Long userId, String action) {
-        String previous = map.getId() == null ? null : maps.findById(map.getId()).map(this::summary).orElse(null);
+        String previous = null;
+        if (map.getId() != null) {
+            DailyMapEntity current = lockMap(map);
+            if ("FECHADO".equals(current.getStatus())) {
+                throw new BusinessException(Failures.BUSINESS_FAILURE, "Mapa fechado não pode ser alterado.");
+            }
+            previous = summary(current);
+        }
         DailyMapEntity saved = maps.saveAndFlush(toEntity(map));
         replaceChildren(saved.getId(), map);
         audit(saved.getId(), action, previous, summary(saved), userId);
@@ -70,15 +79,22 @@ public class DailyMapRepositoryImpl implements DailyMapRepository {
     @Override
     @Transactional
     public DailyMap close(DailyMap map, Long userId) {
-        DailyMapEntity entity = maps.findByIdAndClinicIdAndDentistId(map.getId(), map.getClinicId(), map.getDentistId()).orElseThrow();
+        DailyMapEntity entity = lockMap(map);
         String previous = summary(entity);
-        entity.setStatus(map.getStatus());
-        entity.setCheckingUserId(map.getCheckingUserId());
-        entity.setConferenceDate(map.getConferenceDate());
-        entity.setClosedAt(map.getClosedAt());
+        DailyMap current = load(entity);
+        current.close(userId);
+        entity.setStatus(current.getStatus());
+        entity.setCheckingUserId(current.getCheckingUserId());
+        entity.setConferenceDate(current.getConferenceDate());
+        entity.setClosedAt(current.getClosedAt());
         DailyMapEntity saved = maps.saveAndFlush(entity);
         audit(saved.getId(), "FECHAR", previous, summary(saved), userId);
         return load(saved);
+    }
+
+    private DailyMapEntity lockMap(DailyMap map) {
+        return maps.findForUpdateByIdAndClinicIdAndDentistId(map.getId(), map.getClinicId(), map.getDentistId())
+                .orElseThrow(() -> new BusinessException(Failures.NOT_FOUND, "Mapa diário não encontrado."));
     }
 
     private void replaceChildren(Long id, DailyMap map) {
