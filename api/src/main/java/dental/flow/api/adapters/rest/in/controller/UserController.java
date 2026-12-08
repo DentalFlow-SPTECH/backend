@@ -1,10 +1,12 @@
 package dental.flow.api.adapters.rest.in.controller;
 
 import dental.flow.api.adapters.rest.in.controller.dto.request.RegisterUserRequestDTO;
+import dental.flow.api.adapters.rest.in.controller.dto.request.UpdateUserPermissionsRequestDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.request.UpdateUserRequestDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.response.ApiResponse;
 import dental.flow.api.adapters.rest.in.controller.dto.response.RegisterUserResponseDTO;
 import dental.flow.api.adapters.rest.in.controller.dto.response.UserSummaryResponseDTO;
+import dental.flow.api.adapters.rest.in.controller.dto.response.UserPermissionsResponseDTO;
 import dental.flow.api.adapters.rest.in.controller.mapper.UserWebMapper;
 import dental.flow.api.application.in.RegisterUserUseCase;
 import dental.flow.api.boot.security.ClinicAccess;
@@ -44,6 +46,19 @@ public class UserController {
         Long clinicId = ClinicAccess.requireClinic(null);
         List<UserSummaryResponseDTO> data = userAccessService.list(clinicId).stream().map(UserSummaryResponseDTO::from).toList();
         return ResponseEntity.ok(ApiResponse.ok("Usuários listados com sucesso.", data));
+    }
+
+    @GetMapping("/{id}/permissions")
+    public ResponseEntity<ApiResponse<UserPermissionsResponseDTO>> permissions(@PathVariable Long id) {
+        var data = UserPermissionsResponseDTO.from(userAccessService.permissions(ClinicAccess.currentUser(), id));
+        return ResponseEntity.ok(ApiResponse.ok("Permissões consultadas com sucesso.", data));
+    }
+
+    @PutMapping("/{id}/permissions")
+    public ResponseEntity<ApiResponse<UserPermissionsResponseDTO>> updatePermissions(@PathVariable Long id,
+                                                                                      @RequestBody UpdateUserPermissionsRequestDTO body) {
+        var data = UserPermissionsResponseDTO.from(userAccessService.updatePermissions(ClinicAccess.currentUser(), id, body.permissions()));
+        return ResponseEntity.ok(ApiResponse.ok("Permissões atualizadas com sucesso.", data));
     }
 
     @PatchMapping("/{id}/status")

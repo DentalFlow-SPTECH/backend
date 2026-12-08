@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 
 @Service
 public class RegisterAppointmentService implements RegisterAppointmentUseCase {
@@ -78,6 +79,11 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AppointmentResponseDTO update(Long id, RegisterAppointmentCommand command) {
+        return update(id, command, status -> {});
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AppointmentResponseDTO update(Long id, RegisterAppointmentCommand command, Consumer<String> authorizeStatus) {
         Appointment existing = repository.findForUpdate(id, command.clinicId())
                 .orElseThrow(() -> new NotFoundException(Failures.NOT_FOUND, "Agendamento não encontrado."));
 
@@ -88,10 +94,15 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
                 command.procedureId(),
                 command.userId(),
                 command.scheduledAt(),
-                command.status(),
+                command.status() == null || command.status().isBlank() ? existing.getStatus() : command.status(),
                 command.notes()
         );
         appointment.setId(existing.getId());
+
+        if (!existing.getStatus().equals(appointment.getStatus())) {
+            requireOpen(existing);
+            authorizeStatus.accept(appointment.getStatus());
+        }
 
         if (!existing.getDentistId().equals(appointment.getDentistId())
                 || !existing.getScheduledAt().equals(appointment.getScheduledAt())
@@ -109,16 +120,19 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
     public AppointmentResponseDTO updateStatus(Long id, String status, Long clinicId) {
         Appointment appointment = repository.findForUpdate(id, clinicId)
                 .orElseThrow(() -> new NotFoundException(Failures.NOT_FOUND, "Agendamento não encontrado."));
-        String current = appointment.getStatus();
-        if ("CANCELADO".equals(current) || "FALTOU".equals(current)) {
-            throw new BusinessException(Failures.BUSINESS_FAILURE, "Não é possível reabrir um agendamento cancelado ou faltoso.");
-        }
+        requireOpen(appointment);
         appointment.setStatus(status);
         return AppointmentResponseDTO.from(repository.update(appointment));
     }
 
     private static boolean occupiesSlot(Appointment appointment) {
         return !List.of("CANCELADO", "FALTOU").contains(appointment.getStatus());
+    }
+
+    private static void requireOpen(Appointment appointment) {
+        if (!occupiesSlot(appointment)) {
+            throw new BusinessException(Failures.BUSINESS_FAILURE, "Não é possível reabrir um agendamento cancelado ou faltoso.");
+        }
     }
 
     private Long extractId(String message) {

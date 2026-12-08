@@ -42,9 +42,9 @@ public class DashboardController {
             @RequestParam Integer month,
             @RequestParam(required = false) Long dentistId
     ) {
-        Long clinicId = ClinicAccess.requireClinic(null);
+        var user = ClinicAccess.currentUser();
         return ResponseEntity.ok(ApiResponse.ok("Painel consultado com sucesso.",
-                queryClinicOverviewUseCase.query(year, month, clinicId, dentistId)));
+                queryClinicOverviewUseCase.query(year, month, user.clinicId(), dentistId).forPermissions(user.permissions())));
     }
 
     @GetMapping

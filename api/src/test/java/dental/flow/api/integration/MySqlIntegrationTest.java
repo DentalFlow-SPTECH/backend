@@ -92,7 +92,7 @@ class MySqlIntegrationTest {
     @Test
     void schemaComesFromFlywayAndMatchesEntities() {
         List<String> versions = jdbc.queryForList("select version from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertEquals(List.of("1", "2", "3", "4", "5", "100"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "100"), versions);
         assertEquals(3, jdbc.queryForObject("select count(*) from dentista where id_clinica = 1", Integer.class));
         assertEquals("year", jdbc.queryForObject("select data_type from information_schema.columns where table_schema = database() "
                 + "and table_name = 'vw_dashboard_mensal' and column_name = 'ano'", String.class));
@@ -253,6 +253,92 @@ class MySqlIntegrationTest {
             var replies = List.of(first.get(), second.get());
             assertEquals(List.of(201, 409), replies.stream().map(Reply::status).sorted().toList(), replies.toString());
         }
+    }
+
+    @Test
+    void accountPermissionsSeparateReadCreateAndMovementAndRevokeOldSessions() throws Exception {
+        String ana = token("ana");
+        Reply created = call("POST", "/user", ana, """
+                {"name":"Recepção Permissões","login":"permissoesteste","password":"senha123",
+                 "clinicId":1,"accessLevel":"RECEPCIONISTA","active":true}
+                """);
+        assertEquals(201, created.status(), created.body());
+        Long id = jdbc.queryForObject("select id_usuario from usuario where login = 'permissoesteste'", Long.class);
+        String path = "/user/" + id + "/permissions";
+        String before = token("permissoesteste");
+        assertEquals(403, call("GET", "/inventory/products", before, null).status());
+        assertEquals(403, call("GET", path, before, null).status());
+        assertEquals(404, call("GET", "/user/90/permissions", ana, null).status());
+        assertEquals(422, call("PUT", "/user/1/permissions", ana, "{\"permissions\":[]}").status());
+        assertEquals(422, call("PUT", path, ana, "{\"permissions\":[\"INVENTORY_CREATE\"]}").status());
+        assertEquals(422, call("PUT", path, ana, "{\"permissions\":[\"MAP_READ\"]}").status());
+        assertEquals(422, call("PUT", path, ana, "{}").status());
+
+        String granted = "{\"permissions\":[\"INVENTORY_READ\",\"INVENTORY_CREATE\"]}";
+        Reply updated = call("PUT", path, ana, granted);
+        assertEquals(200, updated.status(), updated.body());
+        assertEquals(401, call("GET", "/inventory/products", before, null).status());
+        Reply next = login("permissoesteste", "senha123");
+        assertEquals(200, next.status(), next.body());
+        assertEquals(List.of("INVENTORY_READ", "INVENTORY_CREATE"), next.json("$.data.user.permissions"));
+        String current = next.json("$.data.accessToken");
+        assertEquals(200, call("GET", "/inventory/products", current, null).status());
+        assertEquals(403, call("GET", "/patient", current, null).status());
+        assertEquals(403, call("PATCH", "/user/2/status?active=false", current, null).status());
+        assertEquals(403, call("POST", "/inventory/products/1/movements", current, "{}").status());
+        assertEquals(403, call("PUT", "/inventory/products/1", current, "{}").status());
+        String product = """
+                {"name":"Material teste de permissões","unit":"CAIXA","unitCost":10,"minimumStock":0,"initialStock":%d}
+                """;
+        assertEquals(403, call("POST", "/inventory/products", current, product.formatted(5)).status());
+        Reply productCreated = call("POST", "/inventory/products", current, product.formatted(0));
+        assertEquals(201, productCreated.status(), productCreated.body());
+
+        assertEquals(200, call("PUT", path, ana, granted).status());
+        assertEquals(200, call("GET", "/inventory/products", current, null).status(), "a mesma configuração não encerra a sessão");
+        assertEquals(200, call("PUT", path, ana, "{\"permissions\":[]}").status());
+        assertEquals(401, call("GET", "/inventory/products", current, null).status());
+        assertEquals(403, call("GET", "/inventory/products", token("permissoesteste"), null).status());
+
+        assertEquals(200, call("PUT", path, ana, "{\"permissions\":[\"PATIENT_READ\",\"DASHBOARD_READ\"]}").status());
+        String dashboardOnly = token("permissoesteste");
+        Reply overview = call("GET", "/dashboard/overview?year=2026&month=10", dashboardOnly, null);
+        assertEquals(200, overview.status(), overview.body());
+        assertEquals(40750.0, overview.<Number>json("$.data.current.gross").doubleValue());
+        assertEquals(List.of(), overview.json("$.data.pending.lowStock.names"));
+        assertEquals(List.of(), overview.json("$.data.pending.openMaps.dates"));
+        assertEquals(0, overview.<Integer>json("$.data.pending.appointmentsWithoutOutcome.count"));
+    }
+
+    @Test
+    void reschedulingPermissionDoesNotGrantAStatusChange() throws Exception {
+        String ana = token("ana");
+        Reply user = call("POST", "/user", ana, """
+                {"name":"Recepção Remarcação","login":"remarcacaoteste","password":"senha123",
+                 "clinicId":1,"accessLevel":"RECEPCIONISTA","active":true}
+                """);
+        assertEquals(201, user.status(), user.body());
+        Long id = jdbc.queryForObject("select id_usuario from usuario where login = 'remarcacaoteste'", Long.class);
+        String permissions = """
+                {"permissions":["PATIENT_READ","AGENDA_READ","APPOINTMENT_CREATE","APPOINTMENT_EDIT"]}
+                """;
+        assertEquals(200, call("PUT", "/user/" + id + "/permissions", ana, permissions).status());
+        String receptionist = token("remarcacaoteste");
+        String appointment = """
+                {"clinicId":1,"patientId":1,"dentistId":1,"procedureId":1,"userId":%d,
+                 "scheduledAt":"2027-01-20T%s:00"%s}
+                """;
+        assertEquals(403, call("POST", "/appointment", receptionist, appointment.formatted(id, "11:00", ",\"status\":\"CANCELADO\"")).status());
+        Reply created = call("POST", "/appointment", receptionist, appointment.formatted(id, "11:00", ""));
+        assertEquals(201, created.status(), created.body());
+        String path = "/appointment/" + created.<Integer>json("$.data.id");
+        assertEquals(200, call("PATCH", path + "/status?status=CONFIRMADO", ana, null).status());
+        assertEquals(403, call("PATCH", path + "/status?status=FALTOU", receptionist, null).status());
+        assertEquals(403, call("PUT", path, receptionist, appointment.formatted(id, "12:00", ",\"status\":\"CANCELADO\"")).status());
+        Reply moved = call("PUT", path, receptionist, appointment.formatted(id, "12:00", ""));
+        assertEquals(200, moved.status(), moved.body());
+        assertEquals("CONFIRMADO", moved.json("$.data.status"));
+        assertTrue(moved.<String>json("$.data.scheduledAt").startsWith("2027-01-20T12:00"));
     }
 
     @Test

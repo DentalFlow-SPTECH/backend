@@ -2,6 +2,7 @@ package dental.flow.api.boot.security;
 
 import dental.flow.api.adapters.rest.out.persistence.entity.UserEntity;
 import dental.flow.api.adapters.rest.out.persistence.repository.UserJpaRepository;
+import dental.flow.api.domain.user.Permission;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -42,7 +43,8 @@ public class DatabaseUserDetailsService implements UserDetailsService {
                 user.getLogin(),
                 user.getPassword(),
                 user.getAccessLevel(),
-                Boolean.TRUE.equals(user.getActive())
+                Boolean.TRUE.equals(user.getActive()),
+                Permission.effective(user.getAccessLevel(), user.getDentistId() != null, user.getPermissionOverrides())
         );
     }
 }

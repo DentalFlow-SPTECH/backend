@@ -10,6 +10,7 @@ import dental.flow.api.adapters.rest.in.controller.dto.response.StockMovementRes
 import dental.flow.api.application.in.InventoryUseCase;
 import dental.flow.api.boot.security.ClinicAccess;
 import dental.flow.api.boot.security.DentalFlowUserPrincipal;
+import dental.flow.api.domain.user.Permission;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +32,9 @@ public class InventoryController {
     @Operation(summary = "Cadastrar um produto")
     public ResponseEntity<ApiResponse<InventoryProductResponseDTO>> createProduct(@RequestBody SaveInventoryProductRequestDTO request) {
         DentalFlowUserPrincipal user = ClinicAccess.currentUser();
+        if (request.initialStock() != null && request.initialStock().signum() > 0) {
+            ClinicAccess.requirePermission(Permission.INVENTORY_MOVEMENT);
+        }
         return ResponseEntity.status(201).body(ApiResponse.created("Produto cadastrado com sucesso.",
                 service.createProduct(user.clinicId(), user.userId(), request)));
     }

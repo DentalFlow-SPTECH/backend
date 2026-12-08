@@ -196,6 +196,12 @@ class SecurityEndpointsTest {
     }
 
     @Test
+    void shouldProtectClinicDataFromReceptionist() throws Exception {
+        mockMvc.perform(get("/clinic/10").with(user(receptionist)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void shouldAllowDentistToReadInventoryAndDailyMap() throws Exception {
         when(inventoryUseCase.listProducts(10L, true)).thenReturn(List.of());
         when(dailyMapUseCase.list(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31), 10L, 20L))

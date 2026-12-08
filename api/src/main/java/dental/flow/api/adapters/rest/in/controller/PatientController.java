@@ -9,6 +9,7 @@ import dental.flow.api.application.service.RegisterPatientService;
 import dental.flow.api.application.out.PatientHistoryRepository;
 import dental.flow.api.boot.security.ClinicAccess;
 import dental.flow.api.boot.security.SecurityAuditService;
+import dental.flow.api.domain.user.Permission;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
@@ -54,7 +55,7 @@ public class PatientController {
         PatientResponseDTO patient = registerPatientService.getById(id);
         ClinicAccess.requireClinic(patient.clinicId());
         return ResponseEntity.ok(ApiResponse.ok("Histórico consultado com sucesso.",
-                history.history(actor.clinicId(), id, "DENTISTA".equals(actor.accessLevel()))));
+                history.history(actor.clinicId(), id, actor.permits(Permission.PATIENT_PAYMENTS))));
     }
 
     @GetMapping("/{id}")

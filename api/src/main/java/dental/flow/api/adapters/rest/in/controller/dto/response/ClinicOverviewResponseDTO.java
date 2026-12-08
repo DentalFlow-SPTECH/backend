@@ -1,11 +1,17 @@
 package dental.flow.api.adapters.rest.in.controller.dto.response;
 
+import dental.flow.api.domain.dashboard.ClinicOverviewData.AppointmentsWithoutOutcome;
+import dental.flow.api.domain.dashboard.ClinicOverviewData.LowStock;
+import dental.flow.api.domain.dashboard.ClinicOverviewData.OpenMaps;
 import dental.flow.api.domain.dashboard.ClinicOverviewData.Pending;
 import dental.flow.api.domain.dashboard.ClinicOverviewData.Recall;
+import dental.flow.api.domain.dashboard.ClinicOverviewData.UncheckedVouchers;
+import dental.flow.api.domain.user.Permission;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Painel do dono (GET /dashboard/overview). Valores em reais; participações em percentual (0–100).
@@ -33,6 +39,20 @@ public record ClinicOverviewResponseDTO(
         Recall recall,
         MonthRef lastMonthWithData
 ) {
+    public ClinicOverviewResponseDTO forPermissions(Set<Permission> permissions) {
+        if (pending == null) {
+            return this;
+        }
+        boolean seesMaps = permissions.contains(Permission.MAP_READ);
+        var visiblePending = new Pending(
+                seesMaps ? pending.openMaps() : new OpenMaps(0, List.of()),
+                permissions.contains(Permission.AGENDA_READ) ? pending.appointmentsWithoutOutcome() : new AppointmentsWithoutOutcome(0, null),
+                permissions.contains(Permission.INVENTORY_READ) ? pending.lowStock() : new LowStock(0, List.of()),
+                seesMaps ? pending.uncheckedVouchers() : new UncheckedVouchers(0, BigDecimal.ZERO, null));
+        return new ClinicOverviewResponseDTO(year, month, dentistId, today, status, current, previous, previousYear, forecast,
+                lost, patients, trend, dentists, procedures, payments, cardFees, visiblePending, recall, lastMonthWithData);
+    }
+
     /** Resultado real = saldo final dos mapas (bruto − descontos − despesas) − custo do material que saiu do estoque. */
     public record Totals(BigDecimal gross, BigDecimal finalBalance, BigDecimal materialCost, BigDecimal realResult,
                          long workedDays, LocalDate lastMapDate) {

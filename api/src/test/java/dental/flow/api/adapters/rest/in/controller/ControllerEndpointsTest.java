@@ -184,7 +184,7 @@ class ControllerEndpointsTest {
         when(appointmentService.register(any())).thenReturn(response);
         when(appointmentService.getById(5L)).thenReturn(response);
         when(appointmentService.listByDateAndDentist(LocalDate.of(2026, 10, 22), 1L, 2L)).thenReturn(List.of(response));
-        when(appointmentService.update(eq(5L), any())).thenReturn(response);
+        when(appointmentService.update(eq(5L), any(), any())).thenReturn(response);
         when(appointmentService.updateStatus(5L, "CONFIRMADO", 1L)).thenReturn(response);
 
         String body = """

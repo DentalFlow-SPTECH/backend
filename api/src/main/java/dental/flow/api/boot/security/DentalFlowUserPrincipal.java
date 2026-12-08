@@ -1,11 +1,13 @@
 package dental.flow.api.boot.security;
 
+import dental.flow.api.domain.user.Permission;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
-import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 
 public record DentalFlowUserPrincipal(
         Long userId,
@@ -15,8 +17,23 @@ public record DentalFlowUserPrincipal(
         String username,
         String password,
         String accessLevel,
-        boolean enabled
+        boolean enabled,
+        Set<Permission> permissions
 ) implements UserDetails {
+    public DentalFlowUserPrincipal {
+        permissions = Set.copyOf(permissions);
+    }
+
+    public DentalFlowUserPrincipal(Long userId, Long clinicId, Long dentistId, String name, String username,
+                                   String password, String accessLevel, boolean enabled) {
+        this(userId, clinicId, dentistId, name, username, password, accessLevel, enabled,
+                Permission.defaults(accessLevel, dentistId != null));
+    }
+
+    public boolean permits(Permission permission) {
+        return permissions.contains(permission);
+    }
+
     @Override
     public String getUsername() {
         return username;
@@ -29,7 +46,8 @@ public record DentalFlowUserPrincipal(
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_" + accessLevel));
+        return Stream.concat(Stream.of("ROLE_" + accessLevel), permissions.stream().map(Permission::name))
+                .map(SimpleGrantedAuthority::new).toList();
     }
 
     @Override

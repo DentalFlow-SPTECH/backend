@@ -16,17 +16,21 @@ sh ./mvnw spring-boot:run
 
 | Rota | Comportamento |
 | --- | --- |
-| `GET /dashboard/overview?year=&month=&dentistId=` | Painel do Dentista da clínica autenticada. Resultado real deduz as saídas de materiais do saldo registrado nos mapas. A série tem 12 meses e o filtro por dentista omite o resultado real por não haver rateio do material. |
+| `GET /dashboard/overview?year=&month=&dentistId=` | Painel da clínica autenticada para quem tem `DASHBOARD_READ`. Resultado real deduz as saídas de materiais do saldo dos mapas. A série tem 12 meses e o filtro por dentista omite o resultado real por não haver rateio do material. Os detalhes das pendências exigem acesso às áreas correspondentes. |
 | `GET /dashboard/recall?offset=&limit=` | Pacientes ativos com último atendimento há mais de seis meses e sem agendamento em aberto a partir da data atual. A primeira página também aparece no Painel. |
 | `GET /dashboard?year=&month=` | Contrato mensal anterior, baseado na view, continua disponível para consumidores existentes. |
 | `GET /appointment?from=&to=` | Período inclusivo com até 31 dias. O parâmetro `dentistId` é opcional. `date` continua disponível para um único dia. |
-| `POST /appointment` e `PUT /appointment/{id}` | Para uma nova reserva, a API valida os cadastros da clínica e bloqueia o horário do dentista em transação. Conflito retorna HTTP 409 com código `AGD001`. |
-| `PATCH /patient/{id}/status?active=` e `GET /patient/{id}/history` | Altera a situação sem apagar a ficha. O histórico inclui pagamentos dos mapas do dia para Dentista. |
-| `GET /user`, `PUT /user/{id}` e `PATCH /user/{id}/status?active=` | Gestão de acessos da clínica pelo Dentista. Troca de perfil de acesso e desativação revogam sessões. |
+| `POST /appointment` e `PUT /appointment/{id}` | Para uma nova reserva, a API valida os cadastros e bloqueia o horário do dentista em transação. Conflito retorna HTTP 409 com código `AGD001`. A edição preserva a situação quando o corpo omite `status`. Alterar `status` exige a permissão da ação. |
+| `PATCH /patient/{id}/status?active=` e `GET /patient/{id}/history` | Altera a situação sem apagar a ficha. O histórico inclui pagamentos dos mapas do dia para quem recebe `PATIENT_PAYMENTS`. |
+| `GET /clinic/{id}` e `PUT /clinic/{id}` | Consulta e edição da própria clínica com permissões separadas. A consulta aos catálogos usados pela Agenda segue disponível para quem tem acesso à Agenda. |
+| `GET /user`, `POST /user`, `PUT /user/{id}` e `PATCH /user/{id}/status?active=` | Gestão de acessos da clínica pelo Dentista. A desativação preserva o cadastro e revoga as sessões. A troca de perfil também revoga as sessões. |
+| `GET /user/{id}/permissions` e `PUT /user/{id}/permissions` | Consulta os padrões do perfil, as permissões efetivas e as opções aplicáveis a outra conta da mesma clínica. O `PUT` recebe `{"permissions":[...]}` com a seleção completa e revoga as sessões quando há mudança. |
 | `PUT /auth/password` | Troca a senha e emite uma sessão para o navegador atual. Tokens anteriores perdem acesso. |
 | `GET /auth/preferences` e `PUT /auth/preferences` | Lê e grava as preferências do usuário identificado pelo token. O JSON usa `textScale` de 100 a 200, `theme` com `LIGHT`, `DARK` ou `CONTRAST` e `vlibrasEnabled` booleano. Contas sem preferências gravadas recebem 100, `LIGHT` e `false`. |
 
 O login bloqueia por 15 minutos após cinco falhas associadas ao mesmo login ou ao mesmo IP. O nginx repassa o endereço do cliente à API. Os limites podem ser definidos por `DENTALFLOW_SECURITY_MAX_LOGIN_FAILURES` e `DENTALFLOW_SECURITY_MAX_IP_FAILURES`.
+
+O login, a renovação e `/auth/me` enviam `permissions` com as operações autorizadas. A migração Flyway V6 guarda as concessões e retiradas de cada conta na tabela `permissao_usuario`. Contas sem personalizações partem do padrão do perfil. Mapa do dia exige vínculo com dentista. A gestão de outros acessos exige perfil Dentista.
 
 ## Imagem Docker e GitHub Actions
 
@@ -46,6 +50,6 @@ Publicações são serializadas. Depois do build, o workflow consulta a `main` e
 
 ## Executar o sistema completo
 
-Para usar as imagens publicadas, clone [infra](https://github.com/DentalFlow-SPTECH/infra) e rode `docker compose up`. A infra fornece MySQL, inicialização da demonstração, variáveis da API e frontend em `http://localhost:5180`. Ao iniciar uma versão nova, o Flyway aplica as migrações pendentes no volume existente. A migração V5 cria a tabela das preferências da conta.
+Para usar as imagens publicadas, clone [infra](https://github.com/DentalFlow-SPTECH/infra) e rode `docker compose up`. A infra fornece MySQL, inicialização da demonstração, variáveis da API e frontend em `http://localhost:5180`. Ao iniciar uma versão nova, o Flyway aplica as migrações pendentes no volume existente. As migrações V5 e V6 criam as tabelas de preferências e permissões individuais.
 
 A documentação de operação e as evidências da entrega ficam no repositório irmão `documentos/`. A existência do workflow não comprova publicação: confirme a execução no GitHub Actions e as tags no Docker Hub.

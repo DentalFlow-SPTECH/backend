@@ -1,10 +1,13 @@
 package dental.flow.api.adapters.rest.out.persistence.entity;
 
 import jakarta.persistence.*;
+import dental.flow.api.domain.user.Permission;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Entity
 @Table(name = "usuario")
@@ -35,6 +38,13 @@ public class UserEntity {
 
     @Column(name = "ativo")
     private Boolean active;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "permissao_usuario", joinColumns = @JoinColumn(name = "id_usuario"))
+    @MapKeyColumn(name = "permissao", length = 48)
+    @MapKeyEnumerated(EnumType.STRING)
+    @Column(name = "concedida", nullable = false)
+    private Map<Permission, Boolean> permissionOverrides = new HashMap<>();
 
     @OneToMany(mappedBy = "user")
     private List<AppointmentEntity> appointments = new ArrayList<>();
@@ -134,6 +144,15 @@ public class UserEntity {
 
     public void setActive(Boolean active) {
         this.active = active;
+    }
+
+    public Map<Permission, Boolean> getPermissionOverrides() {
+        return Map.copyOf(permissionOverrides);
+    }
+
+    public void replacePermissionOverrides(Map<Permission, Boolean> overrides) {
+        permissionOverrides.clear();
+        permissionOverrides.putAll(overrides);
     }
 
     public List<AppointmentEntity> getAppointments() {

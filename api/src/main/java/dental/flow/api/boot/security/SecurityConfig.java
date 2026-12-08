@@ -1,5 +1,7 @@
 package dental.flow.api.boot.security;
 
+import static dental.flow.api.domain.user.Permission.*;
+
 import dental.flow.api.adapters.rest.out.persistence.repository.RefreshTokenJpaRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -50,13 +52,38 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
                         .requestMatchers("/auth/me", "/auth/password", "/auth/preferences").authenticated()
                         .requestMatchers("/user/**", "/user").hasRole("DENTISTA")
-                        .requestMatchers("/dashboard/**").hasRole("DENTISTA")
-                        .requestMatchers("/daily-map/**", "/inventory/**").hasRole("DENTISTA")
-                        .requestMatchers(HttpMethod.POST, "/clinic", "/dentist", "/procedure").hasRole("DENTISTA")
-                        .requestMatchers(HttpMethod.PUT, "/clinic/**", "/dentist/**", "/procedure/**").hasRole("DENTISTA")
-                        .requestMatchers("/patient/**", "/appointment/**").hasAnyRole("DENTISTA", "RECEPCIONISTA")
-                        .requestMatchers(HttpMethod.GET, "/clinic/**", "/dentist/**", "/procedure/**")
-                        .hasAnyRole("DENTISTA", "RECEPCIONISTA")
+                        .requestMatchers(HttpMethod.POST, "/clinic").hasRole("DENTISTA")
+                        .requestMatchers(HttpMethod.GET, "/clinic/*").hasAuthority(CLINIC_READ.name())
+                        .requestMatchers(HttpMethod.PUT, "/clinic/*").hasAuthority(CLINIC_EDIT.name())
+                        .requestMatchers(HttpMethod.GET, "/dashboard", "/dashboard/**").hasAuthority(DASHBOARD_READ.name())
+                        .requestMatchers(HttpMethod.GET, "/patient", "/patient/**").hasAuthority(PATIENT_READ.name())
+                        .requestMatchers(HttpMethod.POST, "/patient").hasAuthority(PATIENT_CREATE.name())
+                        .requestMatchers(HttpMethod.PUT, "/patient/*").hasAuthority(PATIENT_EDIT.name())
+                        .requestMatchers(HttpMethod.PATCH, "/patient/*/status").hasAuthority(PATIENT_STATUS.name())
+                        .requestMatchers(HttpMethod.GET, "/appointment", "/appointment/**").hasAuthority(AGENDA_READ.name())
+                        .requestMatchers(HttpMethod.POST, "/appointment").hasAuthority(APPOINTMENT_CREATE.name())
+                        .requestMatchers(HttpMethod.PUT, "/appointment/*").hasAuthority(APPOINTMENT_EDIT.name())
+                        .requestMatchers(HttpMethod.PATCH, "/appointment/*/status")
+                        .hasAnyAuthority(APPOINTMENT_STATUS.name(), APPOINTMENT_CANCEL.name(), APPOINTMENT_MISSED.name())
+                        .requestMatchers(HttpMethod.GET, "/daily-map", "/daily-map/**").hasAuthority(MAP_READ.name())
+                        .requestMatchers(HttpMethod.POST, "/daily-map").hasAuthority(MAP_CREATE.name())
+                        .requestMatchers(HttpMethod.PUT, "/daily-map/*").hasAuthority(MAP_EDIT.name())
+                        .requestMatchers(HttpMethod.PATCH, "/daily-map/*/close").hasAuthority(MAP_CLOSE.name())
+                        .requestMatchers(HttpMethod.GET, "/inventory/**").hasAuthority(INVENTORY_READ.name())
+                        .requestMatchers(HttpMethod.POST, "/inventory/products", "/inventory/equipment").hasAuthority(INVENTORY_CREATE.name())
+                        .requestMatchers(HttpMethod.PUT, "/inventory/products/*", "/inventory/equipment/*").hasAuthority(INVENTORY_EDIT.name())
+                        .requestMatchers(HttpMethod.POST, "/inventory/products/*/movements").hasAuthority(INVENTORY_MOVEMENT.name())
+                        // Os mesmos catálogos alimentam os formulários e rótulos da Agenda, do Painel e do Mapa do dia.
+                        .requestMatchers(HttpMethod.GET, "/dentist")
+                        .hasAnyAuthority("ROLE_DENTISTA", CLINIC_READ.name(), AGENDA_READ.name(), DASHBOARD_READ.name(), MAP_READ.name())
+                        .requestMatchers(HttpMethod.GET, "/dentist/*", "/procedure", "/procedure/*")
+                        .hasAnyAuthority(CLINIC_READ.name(), AGENDA_READ.name(), DASHBOARD_READ.name(), MAP_READ.name())
+                        .requestMatchers(HttpMethod.POST, "/dentist").hasAuthority(DENTIST_CREATE.name())
+                        .requestMatchers(HttpMethod.PUT, "/dentist/*").hasAuthority(DENTIST_EDIT.name())
+                        .requestMatchers(HttpMethod.POST, "/procedure").hasAuthority(PROCEDURE_CREATE.name())
+                        .requestMatchers(HttpMethod.PUT, "/procedure/*").hasAuthority(PROCEDURE_EDIT.name())
+                        .requestMatchers("/clinic/**", "/dashboard/**", "/patient/**", "/appointment/**", "/daily-map/**",
+                                "/inventory/**", "/dentist/**", "/procedure/**").denyAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService, users, sessions, clock), UsernamePasswordAuthenticationFilter.class)

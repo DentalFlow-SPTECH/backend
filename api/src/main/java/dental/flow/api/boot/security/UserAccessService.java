@@ -6,15 +6,18 @@ import dental.flow.api.adapters.rest.out.persistence.repository.UserJpaRepositor
 import dental.flow.api.boot.exception.BusinessException;
 import dental.flow.api.boot.exception.Failures;
 import dental.flow.api.boot.exception.NotFoundException;
+import dental.flow.api.domain.user.Permission;
 import dental.flow.api.domain.user.User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-/** Acessos da clínica: lista e ativa/desativa usuários. Desativar encerra as sessões na hora. */
+/** Administração das contas e permissões individuais da própria clínica. */
 @Service
 public class UserAccessService {
     private final UserJpaRepository users;
@@ -40,9 +43,48 @@ public class UserAccessService {
                 .ifPresent(user -> audit.record("USUARIO_CRIADO", user.getId(), actor.userId(), null));
     }
 
+    @Transactional(readOnly = true)
+    public UserEntity permissions(DentalFlowUserPrincipal actor, Long id) {
+        return scopedUser(actor, id);
+    }
+
+    @Transactional
+    public UserEntity updatePermissions(DentalFlowUserPrincipal actor, Long id, List<Permission> requested) {
+        UserEntity user = lockScopedUser(actor, id);
+        if (actor.userId().equals(id)) {
+            throw new BusinessException(Failures.BUSINESS_FAILURE, "Outro dentista responsável deve alterar suas permissões.");
+        }
+        if (requested == null || requested.stream().anyMatch(Objects::isNull)) {
+            throw new BusinessException(Failures.BUSINESS_FAILURE, "Informe as permissões da conta.");
+        }
+        var selected = requested.isEmpty() ? EnumSet.noneOf(Permission.class) : EnumSet.copyOf(requested);
+        boolean linked = user.getDentistId() != null;
+        if (!Permission.available(linked).containsAll(selected)) {
+            throw new BusinessException(Failures.BUSINESS_FAILURE, "As permissões do Mapa do dia exigem uma conta vinculada a um dentista.");
+        }
+        if (selected.stream().anyMatch(permission -> !permission.satisfiesRequirements(selected))) {
+            throw new BusinessException(Failures.BUSINESS_FAILURE, "Libere as permissões de consulta necessárias para as ações escolhidas.");
+        }
+
+        var defaults = Permission.defaults(user.getAccessLevel(), linked);
+        var overrides = new EnumMap<Permission, Boolean>(Permission.class);
+        for (var permission : Permission.available(linked)) {
+            if (defaults.contains(permission) != selected.contains(permission)) {
+                overrides.put(permission, selected.contains(permission));
+            }
+        }
+
+        if (!overrides.equals(user.getPermissionOverrides())) {
+            user.replacePermissionOverrides(overrides);
+            authService.revokeAll(user.getId());
+            audit.record("PERMISSOES_ALTERADAS", user.getId(), actor.userId(), null);
+        }
+        return user;
+    }
+
     @Transactional
     public UserEntity setActive(DentalFlowUserPrincipal actor, Long userId, boolean active) {
-        UserEntity user = scopedUser(actor, userId);
+        UserEntity user = lockScopedUser(actor, userId);
         if (user.getId().equals(actor.userId()) && !active) {
             throw new BusinessException(Failures.BUSINESS_FAILURE, "Você não pode desativar o seu próprio acesso.");
         }
@@ -60,7 +102,7 @@ public class UserAccessService {
 
     @Transactional
     public UserEntity updateProfile(DentalFlowUserPrincipal actor, Long userId, String name, String accessLevel, Long dentistId) {
-        UserEntity user = scopedUser(actor, userId);
+        UserEntity user = lockScopedUser(actor, userId);
         User changes = new User(name, user.getLogin(), user.getPassword(), user.getClinicId(), dentistId, accessLevel, user.getActive());
         boolean changedAccess = !user.getAccessLevel().equals(changes.getAccessLevel())
                 || !Objects.equals(user.getDentistId(), changes.getDentistId());
@@ -84,6 +126,11 @@ public class UserAccessService {
     private UserEntity scopedUser(DentalFlowUserPrincipal actor, Long id) {
         return users.findById(id)
                 .filter(found -> actor.clinicId().equals(found.getClinicId()))
+                .orElseThrow(() -> new NotFoundException(Failures.NOT_FOUND, "Usuário não encontrado."));
+    }
+
+    private UserEntity lockScopedUser(DentalFlowUserPrincipal actor, Long id) {
+        return users.findByIdAndClinic_Id(id, actor.clinicId())
                 .orElseThrow(() -> new NotFoundException(Failures.NOT_FOUND, "Usuário não encontrado."));
     }
 }

@@ -133,12 +133,9 @@ class SecurityComponentsTest {
         carla.setId(2L);
         UserEntity self = new UserEntity("Dra. Ana", "ana", "hash", 10L, 20L, "DENTISTA", true);
         self.setId(1L);
-        UserEntity foreign = new UserEntity("Outro", "outro", "hash", 99L, "RECEPCIONISTA", true);
-        foreign.setId(3L);
         when(repository.findByClinic_IdOrderByNameAsc(10L)).thenReturn(List.of(carla, self));
-        when(repository.findById(2L)).thenReturn(Optional.of(carla));
-        when(repository.findById(1L)).thenReturn(Optional.of(self));
-        when(repository.findById(3L)).thenReturn(Optional.of(foreign));
+        when(repository.findByIdAndClinic_Id(2L, 10L)).thenReturn(Optional.of(carla));
+        when(repository.findByIdAndClinic_Id(1L, 10L)).thenReturn(Optional.of(self));
 
         assertEquals(2, service.list(10L).size());
         assertFalse(service.setActive(ana, 2L, false).getActive());
