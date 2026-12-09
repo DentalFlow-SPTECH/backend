@@ -92,7 +92,7 @@ class MySqlIntegrationTest {
     @Test
     void schemaComesFromFlywayAndMatchesEntities() {
         List<String> versions = jdbc.queryForList("select version from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "100"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "100"), versions);
         assertEquals(3, jdbc.queryForObject("select count(*) from dentista where id_clinica = 1", Integer.class));
         assertEquals("year", jdbc.queryForObject("select data_type from information_schema.columns where table_schema = database() "
                 + "and table_name = 'vw_dashboard_mensal' and column_name = 'ano'", String.class));
@@ -113,6 +113,10 @@ class MySqlIntegrationTest {
                 {"textScale":250,"theme":"DARK","vlibrasEnabled":true}
                 """);
         assertEquals(400, invalid.status(), invalid.body());
+        Reply aboveLimit = call("PUT", path, dentist, """
+                {"textScale":175,"theme":"DARK","vlibrasEnabled":true}
+                """);
+        assertEquals(400, aboveLimit.status(), aboveLimit.body());
         Reply updated = call("PUT", path, dentist, """
                 {"textScale":125,"theme":"CONTRAST","vlibrasEnabled":true}
                 """);
