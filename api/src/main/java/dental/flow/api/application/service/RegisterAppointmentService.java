@@ -92,7 +92,7 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
                 command.patientId(),
                 command.dentistId(),
                 command.procedureId(),
-                command.userId(),
+                existing.getUserId(),
                 command.scheduledAt(),
                 command.status() == null || command.status().isBlank() ? existing.getStatus() : command.status(),
                 command.notes()

@@ -14,6 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 /**
  * Lê "Authorization: Bearer <token>", valida o JWT e carrega o usuário do banco a cada requisição, para que um
@@ -39,12 +40,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (header != null && header.startsWith(PREFIX) && SecurityContextHolder.getContext().getAuthentication() == null) {
-            jwtService.identityFrom(header.substring(PREFIX.length()).trim())
+            var authenticated = jwtService.identityFrom(header.substring(PREFIX.length()).trim())
                     .flatMap(identity -> users.findByLogin(identity.login())
                             .filter(DentalFlowUserPrincipal::isEnabled)
                             .filter(user -> sessions.existsByTokenHashAndUserIdAndRevokedAtIsNullAndExpiresAtAfter(
-                                    identity.sessionRef(), user.userId(), LocalDateTime.now(clock))))
-                    .ifPresent(user -> {
+                                    identity.sessionRef(), user.userId(), LocalDateTime.now(clock))));
+            String selectedClinic = request.getHeader("X-Clinic-Id");
+            if (authenticated.isPresent() && selectedClinic != null) {
+                authenticated = selectedClinic(authenticated.get(), selectedClinic);
+                if (authenticated.isEmpty()) {
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.setContentType("application/json");
+                    response.getWriter().write("{\"code\":\"AUTH002\",\"status\":403,\"message\":\"Acesso a esta clínica não permitido.\"}");
+                    return;
+                }
+            }
+            authenticated.ifPresent(user -> {
                         UsernamePasswordAuthenticationToken authentication =
                                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
                         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
@@ -52,5 +63,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     });
         }
         chain.doFilter(request, response);
+    }
+
+    private static Optional<DentalFlowUserPrincipal> selectedClinic(DentalFlowUserPrincipal user, String selected) {
+        try {
+            return user.forClinic(Long.valueOf(selected));
+        } catch (NumberFormatException exception) {
+            return Optional.empty();
+        }
     }
 }

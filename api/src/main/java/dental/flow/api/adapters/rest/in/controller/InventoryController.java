@@ -9,6 +9,7 @@ import dental.flow.api.adapters.rest.in.controller.dto.response.InventoryProduct
 import dental.flow.api.adapters.rest.in.controller.dto.response.StockMovementResponseDTO;
 import dental.flow.api.application.in.InventoryUseCase;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.security.SecurityAuditService;
 import dental.flow.api.boot.security.DentalFlowUserPrincipal;
 import dental.flow.api.domain.user.Permission;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,9 +24,11 @@ import java.util.List;
 @Tag(name = "Inventário", description = "Produtos, movimentações de estoque e equipamentos")
 public class InventoryController {
     private final InventoryUseCase service;
+    private final SecurityAuditService audit;
 
-    public InventoryController(InventoryUseCase service) {
+    public InventoryController(InventoryUseCase service, SecurityAuditService audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     @PostMapping("/products")
@@ -35,8 +38,9 @@ public class InventoryController {
         if (request.initialStock() != null && request.initialStock().signum() > 0) {
             ClinicAccess.requirePermission(Permission.INVENTORY_MOVEMENT);
         }
-        return ResponseEntity.status(201).body(ApiResponse.created("Produto cadastrado com sucesso.",
-                service.createProduct(user.clinicId(), user.userId(), request)));
+        var product = service.createProduct(user.clinicId(), user.userId(), request);
+        audit.recordMutation("insumo", "CADASTRO_CRIADO", product.id(), user.userId());
+        return ResponseEntity.status(201).body(ApiResponse.created("Produto cadastrado com sucesso.", product));
     }
 
     @GetMapping("/products")
@@ -57,16 +61,18 @@ public class InventoryController {
     @Operation(summary = "Atualizar um produto")
     public ResponseEntity<ApiResponse<InventoryProductResponseDTO>> updateProduct(@PathVariable Long id, @RequestBody SaveInventoryProductRequestDTO request) {
         DentalFlowUserPrincipal user = ClinicAccess.currentUser();
-        return ResponseEntity.ok(ApiResponse.ok("Produto atualizado com sucesso.",
-                service.updateProduct(id, user.clinicId(), user.userId(), request)));
+        var product = service.updateProduct(id, user.clinicId(), user.userId(), request);
+        audit.recordMutation("insumo", "CADASTRO_EDITADO", id, user.userId());
+        return ResponseEntity.ok(ApiResponse.ok("Produto atualizado com sucesso.", product));
     }
 
     @PostMapping("/products/{id}/movements")
     @Operation(summary = "Registrar uma movimentação de estoque")
     public ResponseEntity<ApiResponse<StockMovementResponseDTO>> moveStock(@PathVariable Long id, @RequestBody StockMovementRequestDTO request) {
         DentalFlowUserPrincipal user = ClinicAccess.currentUser();
-        return ResponseEntity.status(201).body(ApiResponse.created("Estoque movimentado com sucesso.",
-                service.moveStock(id, user.clinicId(), user.userId(), request)));
+        var movement = service.moveStock(id, user.clinicId(), user.userId(), request);
+        audit.recordMutation("movimentacao_insumo", "ESTOQUE_MOVIMENTADO", movement.id(), user.userId());
+        return ResponseEntity.status(201).body(ApiResponse.created("Estoque movimentado com sucesso.", movement));
     }
 
     @GetMapping("/products/{id}/movements")
@@ -80,8 +86,9 @@ public class InventoryController {
     @Operation(summary = "Cadastrar um equipamento")
     public ResponseEntity<ApiResponse<EquipmentResponseDTO>> createEquipment(@RequestBody SaveEquipmentRequestDTO request) {
         DentalFlowUserPrincipal user = ClinicAccess.currentUser();
-        return ResponseEntity.status(201).body(ApiResponse.created("Equipamento cadastrado com sucesso.",
-                service.createEquipment(user.clinicId(), user.userId(), request)));
+        var equipment = service.createEquipment(user.clinicId(), user.userId(), request);
+        audit.recordMutation("equipamento", "CADASTRO_CRIADO", equipment.id(), user.userId());
+        return ResponseEntity.status(201).body(ApiResponse.created("Equipamento cadastrado com sucesso.", equipment));
     }
 
     @GetMapping("/equipment")
@@ -102,7 +109,8 @@ public class InventoryController {
     @Operation(summary = "Atualizar um equipamento")
     public ResponseEntity<ApiResponse<EquipmentResponseDTO>> updateEquipment(@PathVariable Long id, @RequestBody SaveEquipmentRequestDTO request) {
         DentalFlowUserPrincipal user = ClinicAccess.currentUser();
-        return ResponseEntity.ok(ApiResponse.ok("Equipamento atualizado com sucesso.",
-                service.updateEquipment(id, user.clinicId(), user.userId(), request)));
+        var equipment = service.updateEquipment(id, user.clinicId(), user.userId(), request);
+        audit.recordMutation("equipamento", "CADASTRO_EDITADO", id, user.userId());
+        return ResponseEntity.ok(ApiResponse.ok("Equipamento atualizado com sucesso.", equipment));
     }
 }

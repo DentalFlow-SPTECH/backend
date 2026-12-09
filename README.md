@@ -37,6 +37,28 @@ O login, a renovação e `/auth/me` enviam `permissions` com as operações auto
 
 O Flyway V7 cria `cobranca_convenio` e `cobranca_convenio_evento`. Valores da cobrança, glosa e recuperação são armazenados com duas casas decimais. O resumo soma a parte glosada ainda pendente e o saldo encerrado em indicadores distintos. Cobranças sem valor informado aparecem na contagem e ficam fora da soma.
 
+## Jornada, clínicas e administração (Fase 7)
+
+| API | Regra |
+| --- | --- |
+| `GET /dentist/{id}/schedule` | Retorna a jornada e os bloqueios. `from` e `to` delimitam até 31 dias. Sem datas, lista bloqueios em vigor ou futuros. |
+| `PUT /dentist/{id}/work-hours` | Substitui a jornada com uma lista de `{weekday, start, end}`. A semana usa segunda = 1 e domingo = 7. Uma lista vazia deixa a jornada sem restrição. |
+| `POST /dentist/{id}/blocks` e `DELETE /dentist/{id}/blocks/{blockId}` | Cria ou remove um bloqueio. Campos de criação `start`, `end`, `type` (`FOLGA`, `FERIAS`, `AUSENCIA`) e `reason`. |
+| `GET /dentist/{id}/performance?year=&month=` | Seis meses de desempenho até o mês selecionado. Faturamento vem das linhas de atendimento dos mapas. Pacientes novos seguem a regra do primeiro atendimento na clínica. |
+| `POST /clinic` e `GET /clinic/{id}/members?search=&offset=` | A proprietária cria clínicas e consulta os acessos de uma clínica sob sua gestão. |
+| `PUT /clinic/{id}/members/{userId}` e `DELETE /clinic/{id}/members/{userId}` | Concede ou remove acesso adicional. `dentistId` é opcional e pertence à unidade de destino. A clínica de origem é gerenciada na conta. |
+| `GET /dashboard/clinics` e `GET /insurance-claims/clinics` | Dados por clínica administrada pela proprietária, para `year` e `month`. |
+| `GET /system/overview`, `/system/backups`, `/system/audit`, `/system/people` e `/system/sessions` | Consultas exclusivas do perfil técnico `ADMIN`. |
+| `GET /system/backups/{name}/download`, `POST /system/backups/{name}/restore` e `DELETE /system/sessions/{userId}` | Baixa a cópia, solicita uma restauração com `{"confirmation":"RESTAURAR"}` ou encerra as sessões de uma conta. |
+
+A jornada e os bloqueios usam o Flyway V9. Uma consulta precisa caber inteira num período de trabalho sem bloqueio. A API responde `409 AGD002` quando o horário é indisponível e indica os horários que precisam de remarcação ao tentar restringir uma jornada com consultas existentes. A recepção consulta a área da agenda e dos horários. O dentista tem acesso à sua área, e a proprietária acessa os dentistas da unidade. As permissões individuais continuam valendo para leitura, edição e desempenho.
+
+O Flyway V10 cria os vínculos; a clínica de origem continua na conta. A migração usa o dentista ativo mais antigo de cada clínica como proprietário inicial. A autenticação lista em `clinics` os vínculos com permissões e dentista daquela unidade. Envie `X-Clinic-Id` nas operações da clínica selecionada quando ela for diferente da original. A API confirma o vínculo em cada requisição e confere a clínica dos registros. O contexto padrão continua sendo a clínica de origem. Um CRO pode existir em unidades distintas.
+
+O Flyway V11 separa o perfil técnico sem clínica e cria a tabela das métricas. Para provisionar a conta, defina `DENTALFLOW_ADMIN_LOGIN` e `DENTALFLOW_ADMIN_PASSWORD` na primeira inicialização. A API gera o hash da senha e preserva a senha da conta em inicializações seguintes. As métricas cobrem requisições tratadas pela aplicação, com média, P95 e erros por rota parametrizada por até sete dias. A auditoria expõe metadados da ação e do autor.
+
+O serviço `backup` do Compose usa `DENTALFLOW_BACKUP_DIRECTORY` para disponibilizar cópias ao backend e `DENTALFLOW_BACKUP_CONTROL` para coordenar a restauração. A lista usa cópias concluídas e o download exige sessão técnica. O Painel recebe somente o estado da cópia anterior em `/dashboard/backup-status`. A API pública `/actuator/health` indica indisponibilidade do banco caso o sistema não consiga autenticar a equipe técnica.
+
 ## Imagem Docker e GitHub Actions
 
 O `Dockerfile` na raiz compila o projeto com Java 21 e executa o JAR com JRE, usuário sem privilégios e verificação HTTP do endpoint público `/dentalflow-api/v1/actuator/health` (o Swagger só liga no perfil `dev`). Essa verificação indica disponibilidade HTTP; não substitui testes das operações de banco. Build local opcional:

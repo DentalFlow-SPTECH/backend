@@ -124,7 +124,7 @@ public class AuthService {
         userRepository.save(user);
         revokeAll(user.getId());
         audit.record(SecurityAuditService.PASSWORD_CHANGED, user.getId(), user.getId(), null);
-        return open(DatabaseUserDetailsService.toPrincipal(user));
+        return open(principal);
     }
 
     /** Encerra todas as sessões do usuário (troca de senha, desativação). */

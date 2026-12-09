@@ -30,8 +30,9 @@ import static org.mockito.Mockito.when;
 class InventoryAndDailyMapControllerTest {
     InventoryUseCase inventory = mock(InventoryUseCase.class);
     DailyMapUseCase maps = mock(DailyMapUseCase.class);
-    InventoryController inventoryController = new InventoryController(inventory);
-    DailyMapController mapController = new DailyMapController(maps);
+    private final dental.flow.api.boot.security.SecurityAuditService audit = mock(dental.flow.api.boot.security.SecurityAuditService.class);
+    InventoryController inventoryController = new InventoryController(inventory, audit);
+    DailyMapController mapController = new DailyMapController(maps, audit);
 
     @BeforeEach
     void auth() {

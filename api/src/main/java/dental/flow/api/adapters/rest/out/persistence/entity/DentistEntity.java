@@ -20,7 +20,7 @@ public class DentistEntity {
     @Column(name = "nome", nullable = false, length = 100)
     private String name;
 
-    @Column(name = "cro", nullable = false, length = 20, unique = true)
+    @Column(name = "cro", nullable = false, length = 20)
     private String cro;
 
     @Column(name = "especialidade", length = 50)

@@ -24,6 +24,11 @@ public enum Failures {
             HttpStatus.CONFLICT,
             "A agenda do dentista já tem uma consulta nesse intervalo. Escolha outro horário."
     ),
+    APPOINTMENT_UNAVAILABLE(
+            "AGD002",
+            HttpStatus.CONFLICT,
+            "Escolha um horário disponível na jornada do dentista."
+    ),
     CLAIM_CONFLICT(
             "CNV001",
             HttpStatus.CONFLICT,

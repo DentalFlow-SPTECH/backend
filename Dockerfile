@@ -8,9 +8,11 @@ COPY api/src src
 RUN ./mvnw -B -ntp -DskipTests package && cp target/api-*.jar /build/app.jar
 
 FROM eclipse-temurin:21-jre-jammy AS runtime
+ARG DENTALFLOW_BUILD_VERSION=local
+ENV DENTALFLOW_BUILD_VERSION=${DENTALFLOW_BUILD_VERSION}
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system app && useradd --system --gid app app
+    && groupadd --gid 10001 app && useradd --uid 10001 --gid app app
 WORKDIR /app
 COPY --from=build --chown=app:app /build/app.jar app.jar
 USER app

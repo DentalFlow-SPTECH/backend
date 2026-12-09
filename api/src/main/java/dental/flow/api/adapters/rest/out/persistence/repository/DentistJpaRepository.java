@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface DentistJpaRepository extends JpaRepository<DentistEntity, Long> {
-    Boolean existsByCro(String cro);
+    Boolean existsByCroAndClinic_Id(String cro, Long clinicId);
 
     List<DentistEntity> findByClinic_Id(Long clinicId);
 

@@ -154,7 +154,8 @@ class SecurityComponentsTest {
     @Test
     void userDetailsShouldFindByLoginAndId() {
         UserJpaRepository repository = mock(UserJpaRepository.class);
-        DatabaseUserDetailsService service = new DatabaseUserDetailsService(repository);
+        DatabaseUserDetailsService service = new DatabaseUserDetailsService(repository,
+                mock(dental.flow.api.adapters.rest.out.persistence.repository.ClinicMembershipRepository.class));
         UserEntity carla = new UserEntity("Carla", "carla", "hash", 10L, "RECEPCIONISTA", false);
         carla.setId(2L);
         when(repository.findByLogin("carla")).thenReturn(Optional.of(carla));

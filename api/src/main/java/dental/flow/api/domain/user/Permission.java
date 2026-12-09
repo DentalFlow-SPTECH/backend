@@ -70,6 +70,9 @@ public enum Permission {
     }
 
     public static Set<Permission> effective(String accessLevel, boolean linkedToDentist, Map<Permission, Boolean> overrides) {
+        if ("ADMIN".equals(accessLevel)) {
+            return Set.of();
+        }
         var selected = defaults(accessLevel, linkedToDentist);
         overrides.forEach((permission, granted) -> {
             if (granted) {

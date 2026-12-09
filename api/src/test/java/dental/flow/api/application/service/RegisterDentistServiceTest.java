@@ -29,7 +29,7 @@ class RegisterDentistServiceTest {
     @Test
     void shouldCoverDentistHappyFlows() {
         Dentist dentist = dentist(10L, "CRO-1");
-        when(repository.existsByCro("CRO-1")).thenReturn(false);
+        when(repository.existsByCro("CRO-1", 1L)).thenReturn(false);
         when(repository.register(any())).thenReturn("Dentist id:10 registered successfully");
         when(repository.findById(10L)).thenReturn(Optional.of(dentist));
         when(repository.findByClinicId(1L)).thenReturn(List.of(dentist));
@@ -43,7 +43,7 @@ class RegisterDentistServiceTest {
 
     @Test
     void shouldRejectDuplicateCroOnRegisterAndUpdate() {
-        when(repository.existsByCro("CRO-1")).thenReturn(true);
+        when(repository.existsByCro("CRO-1", 1L)).thenReturn(true);
         assertThrows(BusinessException.class, () -> service.register(command("CRO-1")));
 
         when(repository.findById(10L)).thenReturn(Optional.of(dentist(10L, "CRO-OLD")));

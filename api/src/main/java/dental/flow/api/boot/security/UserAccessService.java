@@ -34,7 +34,7 @@ public class UserAccessService {
 
     @Transactional(readOnly = true)
     public List<UserEntity> list(Long clinicId) {
-        return users.findByClinic_IdOrderByNameAsc(clinicId);
+        return users.findByClinic_IdOrderByNameAsc(clinicId).stream().filter(UserAccessService::isClinicUser).toList();
     }
 
     public void recordRegistration(DentalFlowUserPrincipal actor, String login) {
@@ -54,6 +54,7 @@ public class UserAccessService {
         if (actor.userId().equals(id)) {
             throw new BusinessException(Failures.BUSINESS_FAILURE, "Outro dentista responsável deve alterar suas permissões.");
         }
+        protectOwner(id);
         if (requested == null || requested.stream().anyMatch(Objects::isNull)) {
             throw new BusinessException(Failures.BUSINESS_FAILURE, "Informe as permissões da conta.");
         }
@@ -88,6 +89,9 @@ public class UserAccessService {
         if (user.getId().equals(actor.userId()) && !active) {
             throw new BusinessException(Failures.BUSINESS_FAILURE, "Você não pode desativar o seu próprio acesso.");
         }
+        if (!active) {
+            protectOwner(userId);
+        }
         if (Boolean.valueOf(active).equals(user.getActive())) {
             return user;
         }
@@ -109,8 +113,14 @@ public class UserAccessService {
         if (changedAccess && actor.userId().equals(userId)) {
             throw new BusinessException(Failures.BUSINESS_FAILURE, "Outro dentista responsável deve alterar o seu perfil de acesso.");
         }
+        if (changedAccess) {
+            protectOwner(userId);
+        }
         if (dentistId != null && dentists.findById(dentistId).filter(dentist -> actor.clinicId().equals(dentist.getClinicId())).isEmpty()) {
             throw new NotFoundException(Failures.NOT_FOUND, "Dentista vinculado não encontrado.");
+        }
+        if (dentistId != null && users.otherDentistGrants(dentistId, userId) > 0) {
+            throw new BusinessException(Failures.BUSINESS_FAILURE, "Este dentista já está vinculado a outra conta.");
         }
         user.setName(changes.getName());
         user.setAccessLevel(changes.getAccessLevel());
@@ -125,12 +135,23 @@ public class UserAccessService {
 
     private UserEntity scopedUser(DentalFlowUserPrincipal actor, Long id) {
         return users.findById(id)
-                .filter(found -> actor.clinicId().equals(found.getClinicId()))
+                .filter(found -> actor.clinicId().equals(found.getClinicId()) && isClinicUser(found))
                 .orElseThrow(() -> new NotFoundException(Failures.NOT_FOUND, "Usuário não encontrado."));
     }
 
     private UserEntity lockScopedUser(DentalFlowUserPrincipal actor, Long id) {
         return users.findByIdAndClinic_Id(id, actor.clinicId())
+                .filter(UserAccessService::isClinicUser)
                 .orElseThrow(() -> new NotFoundException(Failures.NOT_FOUND, "Usuário não encontrado."));
+    }
+
+    private void protectOwner(Long id) {
+        if (users.ownedClinicCount(id) > 0) {
+            throw new BusinessException(Failures.BUSINESS_FAILURE, "O acesso da proprietária não pode ser alterado por outro dentista.");
+        }
+    }
+
+    private static boolean isClinicUser(UserEntity user) {
+        return !"ADMIN".equals(user.getAccessLevel());
     }
 }

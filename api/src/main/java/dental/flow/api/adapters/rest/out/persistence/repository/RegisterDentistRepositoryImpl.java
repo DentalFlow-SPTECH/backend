@@ -33,8 +33,8 @@ public class RegisterDentistRepositoryImpl implements RegisterDentistRepository 
     }
 
     @Override
-    public Boolean existsByCro(String cro) {
-        return repository.existsByCro(cro);
+    public Boolean existsByCro(String cro, Long clinicId) {
+        return repository.existsByCroAndClinic_Id(cro, clinicId);
     }
 
     @Override

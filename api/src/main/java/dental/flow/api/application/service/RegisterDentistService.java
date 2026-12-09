@@ -23,7 +23,7 @@ public class RegisterDentistService implements RegisterDentistUseCase {
     @Override
     public DentistResponseDTO register(RegisterDentistCommand command) {
         Dentist dentist = new Dentist(command.clinicId(), command.name(), command.cro(), command.specialty(), command.phone());
-        if (repository.existsByCro(dentist.getCro())) {
+        if (repository.existsByCro(dentist.getCro(), dentist.getClinicId())) {
             throw new BusinessException(Failures.BUSINESS_FAILURE, "Já existe um dentista cadastrado com este CRO.");
         }
 
@@ -49,7 +49,7 @@ public class RegisterDentistService implements RegisterDentistUseCase {
         Dentist dentist = new Dentist(command.clinicId(), command.name(), command.cro(), command.specialty(), command.phone());
         dentist.setId(existing.getId());
 
-        if (!existing.getCro().equalsIgnoreCase(dentist.getCro()) && repository.existsByCro(dentist.getCro())) {
+        if (!existing.getCro().equalsIgnoreCase(dentist.getCro()) && repository.existsByCro(dentist.getCro(), dentist.getClinicId())) {
             throw new BusinessException(Failures.BUSINESS_FAILURE, "Já existe um dentista cadastrado com este CRO.");
         }
 

@@ -8,7 +8,7 @@ import java.util.Optional;
 public interface RegisterDentistRepository {
     String register(Dentist dentist);
 
-    Boolean existsByCro(String cro);
+    Boolean existsByCro(String cro, Long clinicId);
 
     Optional<Dentist> findById(Long id);
 

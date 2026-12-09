@@ -46,7 +46,7 @@ import java.util.function.Supplier;
 @Repository
 public class ClinicOverviewRepositoryImpl implements ClinicOverviewRepository {
     private static final String MAP_FILTER = " m.id_clinica = :clinicId AND (:dentistId IS NULL OR m.id_dentista = :dentistId) ";
-    private static final String VISIT_DENTIST = " COALESCE(a.id_dentista, m.id_dentista) ";
+    static final String VISIT_DENTIST = " COALESCE(a.id_dentista, m.id_dentista) ";
     private static final String VISIT_FILTER = " m.id_clinica = :clinicId AND (:dentistId IS NULL OR" + VISIT_DENTIST + "= :dentistId)"
             + " AND m.data_mapa >= :start AND m.data_mapa < :end ";
     private static final String APPOINTMENT_FILTER = " ag.id_clinica = :clinicId AND (:dentistId IS NULL OR ag.id_dentista = :dentistId) ";

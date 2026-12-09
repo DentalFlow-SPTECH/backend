@@ -16,6 +16,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.flyway.locations=classpath:db/migration,classpath:db/testdata",
         "dentalflow.security.jwt-secret=segredo-dos-testes-de-integracao-32-bytes",
         "server.forward-headers-strategy=framework",
+        "dentalflow.admin.login=operacao.teste",
+        "dentalflow.admin.password=IntegracaoTecnica2026",
 })
 class MySqlIntegrationTest {
     @Container
@@ -90,9 +95,148 @@ class MySqlIntegrationTest {
     }
 
     @Test
+    void dentistHoursAndBlocksProtectBookingAndRespectProfiles() throws Exception {
+        String ana = token("ana");
+        String carla = token("carla");
+        Reply created = call("POST", "/dentist", ana, """
+                {"clinicId":1,"name":"Agenda de integração","cro":"CRO-AGENDA-UAT"}
+                """);
+        assertEquals(201, created.status(), created.body());
+        int id = created.json("$.data.id");
+        String path = "/dentist/" + id;
+        LocalDate monday = LocalDate.of(2097, 1, 1).with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+        int procedure = jdbc.queryForObject("SELECT MIN(id_procedimento) FROM procedimento WHERE id_clinica = 1", Integer.class);
+        String hours = """
+                [{"weekday":1,"start":"08:00","end":"12:00"},{"weekday":1,"start":"13:00","end":"17:00"}]
+                """;
+        try {
+            assertEquals(200, call("GET", path + "/schedule", carla, null).status());
+            assertEquals(403, call("PUT", path + "/work-hours", carla, hours).status());
+            assertEquals(403, call("GET", path + "/performance?year=2026&month=10", carla, null).status());
+            assertEquals(422, call("GET", path + "/schedule?from=" + monday, ana, null).status());
+            assertEquals(422, call("PUT", path + "/work-hours", ana, hours.replace("13:00", "10:00")).status());
+            assertEquals(200, call("PUT", path + "/work-hours", ana, hours).status());
+            Reply outside = bookForSchedule(ana, id, procedure, monday + "T12:00:00");
+            assertEquals(409, outside.status(), outside.body());
+            assertEquals("AGD002", outside.json("$.code"));
+            String block = """
+                    {"start":"%sT13:00:00","end":"%sT15:00:00","type":"FOLGA","reason":"Treinamento"}
+                    """.formatted(monday, monday);
+            assertEquals(422, call("POST", path + "/blocks", ana, block.replace("Treinamento", "")).status());
+            Reply added = call("POST", path + "/blocks", ana, block);
+            assertEquals(201, added.status(), added.body());
+            int blockId = added.json("$.data.id");
+            assertEquals(409, call("POST", path + "/blocks", ana, block).status());
+            Reply read = call("GET", path + "/schedule?from=" + monday + "&to=" + monday, ana, null);
+            assertEquals("Treinamento", read.json("$.data.blocks[0].reason"));
+            assertEquals(409, bookForSchedule(ana, id, procedure, monday + "T13:30:00").status());
+            assertEquals(204, call("DELETE", path + "/blocks/" + blockId, ana, null).status());
+            assertEquals(404, call("DELETE", path + "/blocks/" + blockId, ana, null).status());
+            Reply booked = bookForSchedule(ana, id, procedure, monday + "T13:30:00");
+            assertEquals(201, booked.status(), booked.body());
+            assertEquals(1, booked.<Integer>json("$.data.userId"));
+            Reply conflict = call("POST", path + "/blocks", ana, block);
+            assertEquals(409, conflict.status(), conflict.body());
+            assertTrue(conflict.<String>json("$.message").contains("13:30"));
+            assertEquals(409, call("PUT", path + "/work-hours", ana, hours.replace("13:00", "15:00")).status());
+            Reply performance = call("GET", "/dentist/1/performance?year=2026&month=10", ana, null);
+            assertEquals(200, performance.status(), performance.body());
+            assertEquals(6, performance.<List<?>>json("$.data.months").size());
+            assertTrue(performance.<Number>json("$.data.months[5].revenue").doubleValue() > 0);
+            assertEquals(422, call("GET", path + "/performance?year=2026&month=13", ana, null).status());
+            assertEquals(403, call("GET", path + "/schedule", token("olga"), null).status());
+        } finally {
+            jdbc.update("DELETE FROM agendamento WHERE id_dentista = ?", id);
+            jdbc.update("DELETE FROM dentista_bloqueio WHERE id_dentista = ?", id);
+            jdbc.update("DELETE FROM dentista_jornada WHERE id_dentista = ?", id);
+            jdbc.update("DELETE FROM dentista WHERE id_dentista = ?", id);
+        }
+    }
+
+    private Reply bookForSchedule(String token, int dentist, int procedure, String time) throws Exception {
+        return call("POST", "/appointment", token, """
+                {"clinicId":1,"patientId":1,"dentistId":%d,"procedureId":%d,"userId":2,"scheduledAt":"%s","status":"AGENDADO"}
+                """.formatted(dentist, procedure, time));
+    }
+
+    @Test
+    void clinicOwnerGrantsAndRevokesTenantAccessWithConsolidatedReadOnlyReports() throws Exception {
+        String ana = token("ana");
+        String carla = token("carla");
+        assertEquals(403, call("GET", "/patient?clinicId=1", carla, null, "X-Clinic-Id", "todas").status());
+        Reply created = call("POST", "/clinic", ana, "{\"name\":\"Clínica UAT\"}");
+        assertEquals(201, created.status(), created.body());
+        int id = created.json("$.data.id");
+        String clinic = "/clinic/" + id;
+        String header = Integer.toString(id);
+        try {
+            assertEquals(403, call("GET", clinic, ana, null).status());
+            assertEquals(200, call("GET", clinic, ana, null, "X-Clinic-Id", header).status());
+            assertEquals(403, call("GET", "/patient?clinicId=" + id, carla, null, "X-Clinic-Id", header).status());
+            assertEquals(403, call("GET", "/patient/1", ana, null, "X-Clinic-Id", header).status());
+            assertEquals(403, call("POST", "/patient", ana, "{\"clinicId\":1}", "X-Clinic-Id", header).status());
+            assertEquals(403, call("GET", clinic + "/members", carla, null).status());
+            Reply people = call("GET", clinic + "/members?search=carla", ana, null);
+            assertEquals(200, people.status(), people.body());
+            assertFalse(people.<Boolean>json("$.data.items[0].member"));
+            assertEquals(422, call("PUT", clinic + "/members/2", ana, "{\"dentistId\":1}").status());
+            assertEquals(204, call("PUT", clinic + "/members/2", ana, "{}").status());
+            assertEquals(204, call("PUT", clinic + "/members/2", ana, "{}").status());
+            assertEquals(200, call("GET", "/patient?clinicId=" + id, carla, null, "X-Clinic-Id", header).status());
+            assertEquals(2, call("GET", "/auth/me", carla, null).<List<?>>json("$.data.clinics").size());
+            Reply consolidated = call("GET", "/dashboard/clinics?year=2026&month=10", ana, null);
+            assertEquals(200, consolidated.status(), consolidated.body());
+            assertEquals(2, consolidated.<List<?>>json("$.data").size());
+            assertEquals(40750.0, consolidated.<Number>json("$.data[0].gross").doubleValue());
+            Reply claims = call("GET", "/insurance-claims/clinics?year=2026&month=10", ana, null);
+            assertEquals(200, claims.status(), claims.body());
+            assertEquals(2, claims.<List<?>>json("$.data").size());
+            assertEquals(204, call("DELETE", clinic + "/members/2", ana, null).status());
+            assertEquals(404, call("DELETE", clinic + "/members/2", ana, null).status());
+            assertEquals(403, call("GET", "/patient?clinicId=" + id, carla, null, "X-Clinic-Id", header).status());
+        } finally {
+            jdbc.update("DELETE FROM clinica WHERE id_clinica = ?", id);
+        }
+    }
+
+    @Test
+    void technicalAdminReadsSanitizedMetricsAndRevokesClinicSessions() throws Exception {
+        String ana = token("ana");
+        String carla = token("carla");
+        Reply login = login("operacao.teste", "IntegracaoTecnica2026");
+        assertEquals(200, login.status(), login.body());
+        String admin = login.json("$.data.accessToken");
+        assertEquals("ADMIN", login.json("$.data.user.accessLevel"));
+        assertNull(login.json("$.data.user.clinicId"));
+        assertEquals(403, call("GET", "/patient?clinicId=1", admin, null, "X-Clinic-Id", "1").status());
+        assertEquals(403, call("GET", "/system/overview", ana, null).status());
+        jdbc.update("INSERT INTO sistema_requisicao (momento, rota, codigo, duracao_ms) VALUES (NOW(), 'GET /patient/{id}', 404, 175)");
+        var overview = call("GET", "/system/overview?hours=168", admin, null);
+        assertEquals(200, overview.status(), overview.body());
+        assertTrue(overview.<Boolean>json("$.data.databaseUp"));
+        assertTrue(overview.<Number>json("$.data.total.p95Ms").longValue() >= 1);
+        assertTrue(overview.<List<String>>json("$.data.routes[*].label").contains("GET /patient/{id}"));
+        assertFalse(overview.body().contains("IntegracaoTecnica2026") || overview.body().contains("token_hash"));
+        assertEquals(200, call("GET", "/system/overview", admin, null).status());
+        assertEquals(422, call("GET", "/system/overview?hours=3", admin, null).status());
+        assertEquals(200, call("GET", "/system/audit?person=1", admin, null).status());
+        assertEquals(200, call("GET", "/system/people?search=carla", admin, null).status());
+        assertEquals(422, call("GET", "/system/audit?from=2026-01-24&to=2026-01-20", admin, null).status());
+        assertEquals(200, call("GET", "/system/sessions", admin, null).status());
+        assertEquals(422, call("GET", "/system/sessions?offset=-1", admin, null).status());
+        assertEquals(404, call("DELETE", "/system/sessions/99999", admin, null).status());
+        assertEquals(204, call("DELETE", "/system/sessions/2", admin, null).status());
+        assertEquals(401, call("GET", "/auth/me", carla, null).status());
+        assertEquals(200, call("GET", "/system/backups", admin, null).status());
+        assertEquals(404, call("GET", "/system/backups/inexistente/download", admin, null).status());
+        assertEquals(422, call("POST", "/system/backups/inexistente/restore", admin, "{}").status());
+        assertFalse(call("GET", "/dashboard/backup-status", ana, null).<Boolean>json("$.data.failed"));
+    }
+
+    @Test
     void schemaComesFromFlywayAndMatchesEntities() {
         List<String> versions = jdbc.queryForList("select version from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "100"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "100", "101"), versions);
         assertEquals(3, jdbc.queryForObject("select count(*) from dentista where id_clinica = 1", Integer.class));
         assertEquals("year", jdbc.queryForObject("select data_type from information_schema.columns where table_schema = database() "
                 + "and table_name = 'vw_dashboard_mensal' and column_name = 'ano'", String.class));

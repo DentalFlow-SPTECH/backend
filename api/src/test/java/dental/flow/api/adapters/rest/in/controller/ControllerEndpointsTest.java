@@ -33,6 +33,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 @ExtendWith(MockitoExtension.class)
 class ControllerEndpointsTest {
     @Mock
+    private dental.flow.api.application.service.ManageClinicsService manageClinics;
+    @Mock
     private RegisterUserUseCase userUseCase;
     @Mock
     private RegisterClinicService clinicService;
@@ -64,12 +66,12 @@ class ControllerEndpointsTest {
         var audit = org.mockito.Mockito.mock(dental.flow.api.boot.security.SecurityAuditService.class);
         mockMvc = standaloneSetup(
                 new UserController(userUseCase, userAccessService),
-                new ClinicController(clinicService, audit),
+                new ClinicController(clinicService, audit, manageClinics),
                 new DentistController(dentistService, audit),
                 new PatientController(patientService, org.mockito.Mockito.mock(dental.flow.api.application.out.PatientHistoryRepository.class),
                         audit),
                 new ProcedureController(procedureService, audit),
-                new AppointmentController(appointmentService),
+                new AppointmentController(appointmentService, audit),
                 new DashboardController(dashboardUseCase, overviewUseCase)
         ).setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -92,7 +94,7 @@ class ControllerEndpointsTest {
     @Test
     void shouldPerformEveryClinicEndpoint() throws Exception {
         ClinicResponseDTO response = new ClinicResponseDTO(1L, "DentalFlow", "12.345.678/0001-99", "Rua A", "11999999999");
-        when(clinicService.register(any())).thenReturn(response);
+        when(manageClinics.create(any(), any())).thenReturn(response);
         when(clinicService.getById(1L)).thenReturn(response);
         when(clinicService.update(eq(1L), any())).thenReturn(response);
 

@@ -27,7 +27,7 @@ public class UserEntity {
     private String password;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "id_clinica", nullable = false)
+    @JoinColumn(name = "id_clinica")
     private ClinicEntity clinic;
 
     @Column(name = "id_dentista", unique = true)

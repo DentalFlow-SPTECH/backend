@@ -54,17 +54,19 @@ public class JwtService {
     public IssuedToken issue(DentalFlowUserPrincipal user, String sessionRef) {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(properties.accessTokenTtl());
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        var builder = JwtClaimsSet.builder()
                 .issuer(ISSUER)
                 .subject(user.getUsername())
                 .issuedAt(now)
                 .expiresAt(expiresAt)
                 .claim(TYPE_CLAIM, ACCESS_TYPE)
                 .claim("uid", user.userId())
-                .claim("cid", user.clinicId())
                 .claim("role", user.accessLevel())
-                .claim("sid", sessionRef)
-                .build();
+                .claim("sid", sessionRef);
+        if (user.clinicId() != null) {
+            builder.claim("cid", user.clinicId());
+        }
+        JwtClaimsSet claims = builder.build();
         String value = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
         return new IssuedToken(value, expiresAt);
     }

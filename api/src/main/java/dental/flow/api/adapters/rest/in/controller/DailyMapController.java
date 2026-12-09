@@ -7,6 +7,7 @@ import dental.flow.api.application.in.DailyMapUseCase;
 import dental.flow.api.boot.exception.BusinessException;
 import dental.flow.api.boot.exception.Failures;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.security.SecurityAuditService;
 import dental.flow.api.boot.security.DentalFlowUserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,9 +22,11 @@ import java.util.List;
 @Tag(name = "Mapa diário", description = "Registro operacional e financeiro do dia do dentista")
 public class DailyMapController {
     private final DailyMapUseCase service;
+    private final SecurityAuditService audit;
 
-    public DailyMapController(DailyMapUseCase service) {
+    public DailyMapController(DailyMapUseCase service, SecurityAuditService audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     @PostMapping
@@ -36,6 +39,7 @@ public class DailyMapController {
                 user.userId(),
                 request
         );
+        audit.recordMutation("mapa_diario", "CADASTRO_CRIADO", data.id(), user.userId());
         return ResponseEntity.status(201)
                 .body(ApiResponse.created("Mapa diário criado com sucesso.", data));
     }
@@ -51,6 +55,7 @@ public class DailyMapController {
                 user.userId(),
                 request
         );
+        audit.recordMutation("mapa_diario", "CADASTRO_EDITADO", id, user.userId());
         return ResponseEntity.ok(ApiResponse.ok("Mapa diário atualizado com sucesso.", data));
     }
 
@@ -88,6 +93,7 @@ public class DailyMapController {
                 user.dentistId(),
                 user.userId()
         );
+        audit.recordMutation("mapa_diario", "MAPA_FECHADO", id, user.userId());
         return ResponseEntity.ok(ApiResponse.ok("Mapa diário fechado com sucesso.", data));
     }
 

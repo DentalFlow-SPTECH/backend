@@ -6,6 +6,7 @@ import dental.flow.api.adapters.rest.in.controller.dto.response.AppointmentRespo
 import dental.flow.api.adapters.rest.in.controller.mapper.AppointmentWebMapper;
 import dental.flow.api.application.service.RegisterAppointmentService;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.security.SecurityAuditService;
 import dental.flow.api.domain.user.Permission;
 import dental.flow.api.boot.exception.DomainException;
 import dental.flow.api.boot.exception.Failures;
@@ -23,9 +24,11 @@ import java.util.Locale;
 @Tag(name = "Agendamentos", description = "Cadastro, consulta e atualização da agenda da clínica")
 public class AppointmentController {
     private final RegisterAppointmentService service;
+    private final SecurityAuditService audit;
 
-    public AppointmentController(RegisterAppointmentService service) {
+    public AppointmentController(RegisterAppointmentService service, SecurityAuditService audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     @PostMapping
@@ -35,7 +38,9 @@ public class AppointmentController {
         if (requestDTO.status() != null && !requestDTO.status().isBlank() && !"AGENDADO".equalsIgnoreCase(requestDTO.status().trim())) {
             requireStatusPermission(requestDTO.status());
         }
-        AppointmentResponseDTO data = service.register(AppointmentWebMapper.toCommand(requestDTO));
+        var actor = ClinicAccess.currentUser().userId();
+        AppointmentResponseDTO data = service.register(AppointmentWebMapper.toCommand(requestDTO, actor));
+        audit.recordMutation("agendamento", "CADASTRO_CRIADO", data.id(), actor);
         return ResponseEntity.status(201).body(ApiResponse.created("Agendamento cadastrado com sucesso.", data));
     }
 
@@ -71,6 +76,7 @@ public class AppointmentController {
                                                                       @RequestBody RegisterAppointmentRequestDTO requestDTO) {
         ClinicAccess.requireClinic(requestDTO.clinicId());
         AppointmentResponseDTO data = service.update(id, AppointmentWebMapper.toCommand(requestDTO), AppointmentController::requireStatusPermission);
+        audit.recordMutation("agendamento", "CADASTRO_EDITADO", id, ClinicAccess.currentUser().userId());
         return ResponseEntity.ok(ApiResponse.ok("Agendamento atualizado com sucesso.", data));
     }
 
@@ -80,6 +86,7 @@ public class AppointmentController {
                                                                             @RequestParam String status) {
         requireStatusPermission(status);
         AppointmentResponseDTO data = service.updateStatus(id, status, ClinicAccess.requireClinic(null));
+        audit.recordMutation("agendamento", "STATUS_ALTERADO", id, ClinicAccess.currentUser().userId());
         return ResponseEntity.ok(ApiResponse.ok("Status do agendamento atualizado com sucesso.", data));
     }
 

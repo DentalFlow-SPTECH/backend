@@ -17,6 +17,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DatabaseUserDetailsServiceTest {
     @Mock
+    private dental.flow.api.adapters.rest.out.persistence.repository.ClinicMembershipRepository clinics;
+    @Mock
     private UserJpaRepository repository;
     @InjectMocks
     private DatabaseUserDetailsService service;

@@ -8,6 +8,7 @@ import dental.flow.api.application.service.InsuranceClaimService.Detail;
 import dental.flow.api.application.service.InsuranceClaimService.Input;
 import dental.flow.api.application.service.InsuranceClaimService.Overview;
 import dental.flow.api.boot.security.ClinicAccess;
+import dental.flow.api.boot.security.SecurityAuditService;
 import dental.flow.api.domain.insurance.InsuranceClaim.Action;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -33,9 +34,11 @@ public class InsuranceClaimController {
                                BigDecimal amount, String note, LocalDate date) {}
 
     private final InsuranceClaimService service;
+    private final SecurityAuditService audit;
 
-    public InsuranceClaimController(InsuranceClaimService service) {
+    public InsuranceClaimController(InsuranceClaimService service, SecurityAuditService audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     @GetMapping
@@ -67,20 +70,23 @@ public class InsuranceClaimController {
     public ResponseEntity<ApiResponse<Detail>> create(@Valid @RequestBody CreateRequest request) {
         var actor = ClinicAccess.currentUser();
         var saved = service.create(actor.clinicId(), actor.userId(), request.visitId(), request.details());
+        audit.recordMutation("cobranca_convenio", "CADASTRO_CRIADO", saved.item().claim().id(), actor.userId());
         return ResponseEntity.status(201).body(ApiResponse.created("Cobrança registrada.", saved));
     }
 
     @PutMapping("/{id}")
     public ApiResponse<Detail> edit(@PathVariable long id, @Valid @RequestBody EditRequest request) {
         var actor = ClinicAccess.currentUser();
-        return ApiResponse.ok("Cobrança atualizada.",
-                service.edit(actor.clinicId(), actor.userId(), id, request.version(), request.details()));
+        var saved = service.edit(actor.clinicId(), actor.userId(), id, request.version(), request.details());
+        audit.recordMutation("cobranca_convenio", "CADASTRO_EDITADO", id, actor.userId());
+        return ApiResponse.ok("Cobrança atualizada.", saved);
     }
 
     @PostMapping("/{id}/events")
     public ApiResponse<Detail> record(@PathVariable long id, @Valid @RequestBody EventRequest request) {
         var actor = ClinicAccess.currentUser();
-        return ApiResponse.ok("Histórico da cobrança atualizado.", service.record(actor.clinicId(), actor.userId(),
-                id, request.version(), request.action(), request.amount(), request.note(), request.date()));
+        var saved = service.record(actor.clinicId(), actor.userId(), id, request.version(), request.action(), request.amount(), request.note(), request.date());
+        audit.recordMutation("cobranca_convenio", "STATUS_ALTERADO", id, actor.userId());
+        return ApiResponse.ok("Histórico da cobrança atualizado.", saved);
     }
 }

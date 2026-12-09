@@ -1,6 +1,7 @@
 package dental.flow.api.boot.security;
 
 import dental.flow.api.adapters.rest.out.persistence.entity.UserEntity;
+import dental.flow.api.adapters.rest.out.persistence.repository.ClinicMembershipRepository;
 import dental.flow.api.adapters.rest.out.persistence.repository.UserJpaRepository;
 import dental.flow.api.domain.user.Permission;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -9,13 +10,16 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
+import java.util.List;
 
 @Service
 public class DatabaseUserDetailsService implements UserDetailsService {
     private final UserJpaRepository repository;
+    private final ClinicMembershipRepository clinics;
 
-    public DatabaseUserDetailsService(UserJpaRepository repository) {
+    public DatabaseUserDetailsService(UserJpaRepository repository, ClinicMembershipRepository clinics) {
         this.repository = repository;
+        this.clinics = clinics;
     }
 
     @Override
@@ -27,14 +31,15 @@ public class DatabaseUserDetailsService implements UserDetailsService {
         if (username == null) {
             return Optional.empty();
         }
-        return repository.findByLogin(username.trim().toLowerCase()).map(DatabaseUserDetailsService::toPrincipal);
+        return repository.findByLogin(username.trim().toLowerCase()).map(this::toPrincipal);
     }
 
     public Optional<DentalFlowUserPrincipal> findById(Long userId) {
-        return userId == null ? Optional.empty() : repository.findById(userId).map(DatabaseUserDetailsService::toPrincipal);
+        return userId == null ? Optional.empty() : repository.findById(userId).map(this::toPrincipal);
     }
 
-    static DentalFlowUserPrincipal toPrincipal(UserEntity user) {
+    DentalFlowUserPrincipal toPrincipal(UserEntity user) {
+        boolean admin = "ADMIN".equals(user.getAccessLevel());
         return new DentalFlowUserPrincipal(
                 user.getId(),
                 user.getClinicId(),
@@ -44,7 +49,8 @@ public class DatabaseUserDetailsService implements UserDetailsService {
                 user.getPassword(),
                 user.getAccessLevel(),
                 Boolean.TRUE.equals(user.getActive()),
-                Permission.effective(user.getAccessLevel(), user.getDentistId() != null, user.getPermissionOverrides())
+                Permission.effective(user.getAccessLevel(), user.getDentistId() != null, user.getPermissionOverrides()),
+                admin ? List.of() : clinics.memberships(user.getId(), user.getAccessLevel(), user.getPermissionOverrides())
         );
     }
 }

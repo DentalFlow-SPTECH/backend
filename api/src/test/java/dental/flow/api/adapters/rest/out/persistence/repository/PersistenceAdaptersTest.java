@@ -86,12 +86,12 @@ class PersistenceAdaptersTest {
         DentistEntity entity = new DentistEntity(1L, "Dra. Ana", "CRO-1", "Orto", "11999999999");
         entity.setId(2L);
         when(dentistJpa.saveAndFlush(any())).thenReturn(entity);
-        when(dentistJpa.existsByCro("CRO-1")).thenReturn(true);
+        when(dentistJpa.existsByCroAndClinic_Id("CRO-1", 1L)).thenReturn(true);
         when(dentistJpa.findById(2L)).thenReturn(Optional.of(entity));
         when(dentistJpa.findByClinic_Id(1L)).thenReturn(List.of(entity));
 
         assertEquals("Dentist id:2 registered successfully", adapter.register(dentist));
-        assertTrue(adapter.existsByCro("CRO-1"));
+        assertTrue(adapter.existsByCro("CRO-1", 1L));
         assertEquals(2L, adapter.findById(2L).orElseThrow().getId());
         assertEquals(1, adapter.findByClinicId(1L).size());
         assertEquals("Dra. Ana", adapter.update(dentist).getName());
@@ -149,7 +149,8 @@ class PersistenceAdaptersTest {
     @Test
     void shouldCoverAppointmentPersistenceAdapter() {
         RegisterAppointmentRepositoryImpl adapter = new RegisterAppointmentRepositoryImpl(appointmentJpa,
-                mock(PatientJpaRepository.class), mock(DentistJpaRepository.class), mock(ProcedureJpaRepository.class));
+                mock(PatientJpaRepository.class), mock(DentistJpaRepository.class), mock(ProcedureJpaRepository.class),
+                mock(dental.flow.api.application.out.DentistScheduleRepository.class));
         Appointment appointment = appointment(5L);
         AppointmentEntity entity = new AppointmentEntity(
                 1L, 3L, 2L, 4L, 1L, LocalDateTime.of(2026, 10, 20, 9, 0), "AGENDADO", "Avaliação"

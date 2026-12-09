@@ -5,11 +5,13 @@ import dental.flow.api.adapters.rest.out.persistence.entity.PatientEntity;
 import dental.flow.api.adapters.rest.out.persistence.entity.ProcedureEntity;
 import dental.flow.api.adapters.rest.out.persistence.mapper.AppointmentPersistenceMapper;
 import dental.flow.api.application.out.RegisterAppointmentRepository;
+import dental.flow.api.application.out.DentistScheduleRepository;
 import dental.flow.api.boot.exception.DatabaseException;
 import dental.flow.api.boot.exception.BusinessException;
 import dental.flow.api.boot.exception.Failures;
 import dental.flow.api.boot.exception.NotFoundException;
 import dental.flow.api.domain.appointment.Appointment;
+import dental.flow.api.domain.dentist.DentistSchedule;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
 
@@ -23,14 +25,16 @@ public class RegisterAppointmentRepositoryImpl implements RegisterAppointmentRep
     private final PatientJpaRepository patients;
     private final DentistJpaRepository dentists;
     private final ProcedureJpaRepository procedures;
+    private final DentistScheduleRepository schedule;
 
     public RegisterAppointmentRepositoryImpl(AppointmentJpaRepository appointmentJpaRepository,
                                              PatientJpaRepository patients, DentistJpaRepository dentists,
-                                             ProcedureJpaRepository procedures) {
+                                             ProcedureJpaRepository procedures, DentistScheduleRepository schedule) {
         this.appointmentJpaRepository = appointmentJpaRepository;
         this.patients = patients;
         this.dentists = dentists;
         this.procedures = procedures;
+        this.schedule = schedule;
     }
 
     @Override
@@ -85,9 +89,16 @@ public class RegisterAppointmentRepositoryImpl implements RegisterAppointmentRep
         }
         Integer configuredMinutes = procedure.getDurationMinutes();
         int minutes = configuredMinutes != null && configuredMinutes > 0 ? configuredMinutes : 30;
+        var start = appointment.getScheduledAt();
+        var end = start.plusMinutes(minutes);
+        if (!DentistSchedule.withinWorkHours(schedule.hours(appointment.getDentistId()), start, end)) {
+            throw new BusinessException(Failures.APPOINTMENT_UNAVAILABLE, "Escolha um horário que caiba na jornada do dentista.");
+        }
+        if (!schedule.blocks(appointment.getDentistId(), start, end).isEmpty()) {
+            throw new BusinessException(Failures.APPOINTMENT_UNAVAILABLE, "O dentista tem um bloqueio nesse período. Escolha outro horário.");
+        }
         Long id = appointment.getId() == null ? 0L : appointment.getId();
-        if (appointmentJpaRepository.overlapping(clinicId, appointment.getDentistId(), id,
-                appointment.getScheduledAt(), appointment.getScheduledAt().plusMinutes(minutes)) > 0) {
+        if (appointmentJpaRepository.overlapping(clinicId, appointment.getDentistId(), id, start, end) > 0) {
             throw new BusinessException(Failures.APPOINTMENT_CONFLICT, Failures.APPOINTMENT_CONFLICT.getMessage());
         }
     }
