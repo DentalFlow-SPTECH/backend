@@ -234,9 +234,55 @@ class MySqlIntegrationTest {
     }
 
     @Test
+    void clinicAsksForHelpAndTheTechnicalTeamAnswersWithoutPatientData() throws Exception {
+        String ana = token("ana");
+        String carla = token("carla");
+        Reply adminLogin = login("operacao.teste", "IntegracaoTecnica2026");
+        String admin = adminLogin.json("$.data.accessToken");
+        assertEquals(403, call("GET", "/support/tickets", admin, null).status());
+        assertEquals(403, call("GET", "/system/support", ana, null).status());
+        assertEquals(422, call("POST", "/support/tickets", ana, "{\"text\":\"A paciente 123.456.789-09 sumiu\"}").status());
+        assertEquals(422, call("POST", "/support/tickets", ana, "{\"text\":\"  \"}").status());
+
+        Reply opened = call("POST", "/support/tickets", ana, """
+                {"text":"Não consigo fechar o mapa do dia. Apareceu um erro.","screen":"Mapa do dia ?busca=Maria",
+                 "version":"2026.12.09","browser":"Edge 142 · Windows","lastError":"422 · PATCH /daily-map/31/close"}""");
+        assertEquals(201, opened.status(), opened.body());
+        int id = opened.json("$.data.summary.id");
+        assertEquals("Não consigo fechar o mapa do dia", opened.json("$.data.summary.subject"));
+        assertEquals("ABERTO", opened.json("$.data.summary.status"));
+        assertEquals("Mapa do dia", opened.json("$.data.context.screen"));
+        assertEquals(404, call("GET", "/support/tickets/" + id, carla, null).status());
+
+        Reply queue = call("GET", "/system/support?status=ABERTO", admin, null);
+        assertEquals(200, queue.status(), queue.body());
+        assertEquals(1, queue.<Number>json("$.data.counts.ABERTO").intValue());
+        assertEquals("Clínica Sorriso Centro", queue.json("$.data.items[0].clinicName"));
+        assertEquals(422, call("GET", "/system/support?status=OUTRO", admin, null).status());
+
+        Reply answered = call("POST", "/system/support/" + id + "/messages", admin, "{\"text\":\"Abra a linha 4 e escolha a forma de pagamento.\"}");
+        assertEquals(200, answered.status(), answered.body());
+        assertEquals("AGUARDANDO_CLINICA", answered.json("$.data.summary.status"));
+        assertEquals("Equipe Dental Flow", answered.json("$.data.messages[1].author"));
+        assertEquals(1, call("GET", "/support/tickets", ana, null).<Number>json("$.data.unread").intValue());
+        call("GET", "/support/tickets/" + id, ana, null);
+        assertEquals(0, call("GET", "/support/tickets", ana, null).<Number>json("$.data.unread").intValue());
+
+        Reply reply = call("POST", "/support/tickets/" + id + "/messages", ana, "{\"text\":\"Deu certo, obrigada.\"}");
+        assertEquals("EM_ANDAMENTO", reply.json("$.data.summary.status"));
+        assertEquals("RESOLVIDO", call("POST", "/system/support/" + id + "/resolve", admin, null).json("$.data.summary.status"));
+        assertEquals(404, call("POST", "/system/support/99999/resolve", admin, null).status());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM auditoria WHERE tabela = 'suporte_pedido'", Integer.class));
+
+        assertEquals(422, call("PUT", "/system/backups/schedule", admin,
+                "{\"dailyTime\":\"25:00\",\"rehearsalDay\":7,\"rehearsalTime\":\"04:00\",\"keepDaily\":7,\"keepWeekly\":4}").status());
+        assertEquals("03:00", call("GET", "/system/backups", admin, null).json("$.data.schedule.dailyTime"));
+    }
+
+    @Test
     void schemaComesFromFlywayAndMatchesEntities() {
         List<String> versions = jdbc.queryForList("select version from flyway_schema_history where success = 1 order by installed_rank", String.class);
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "100", "101"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "100", "101"), versions);
         assertEquals(3, jdbc.queryForObject("select count(*) from dentista where id_clinica = 1", Integer.class));
         assertEquals("year", jdbc.queryForObject("select data_type from information_schema.columns where table_schema = database() "
                 + "and table_name = 'vw_dashboard_mensal' and column_name = 'ano'", String.class));

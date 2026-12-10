@@ -74,7 +74,22 @@ public class SystemAdminController {
 
     @GetMapping("/backups")
     public ApiResponse<BackupList> backups() {
-        return ApiResponse.ok("Cópias consultadas.", new BackupList(backups.list(), backups.restoreStatus()));
+        return ApiResponse.ok("Cópias consultadas.", new BackupList(backups.list(), backups.restoreStatus(), backups.schedule(),
+                backups.events(), backups.rehearsalStatus(), backups.freeBytes()));
+    }
+
+    @PutMapping("/backups/schedule")
+    public ApiResponse<SystemBackups.Schedule> schedule(@RequestBody SystemBackups.Schedule input) {
+        backups.saveSchedule(input);
+        audit.recordMutation("backup", "BACKUP_AGENDA_ALTERADA", 0L, ClinicAccess.currentUser().userId());
+        return ApiResponse.ok("Agenda das cópias salva.", backups.schedule());
+    }
+
+    @PostMapping("/backups/rehearsal")
+    public ResponseEntity<ApiResponse<String>> rehearse() {
+        backups.requestRehearsal();
+        audit.recordMutation("backup", "BACKUP_ENSAIO_PEDIDO", 0L, ClinicAccess.currentUser().userId());
+        return ResponseEntity.accepted().body(ApiResponse.ok("Ensaio de restauração pedido.", "PENDING"));
     }
 
     @GetMapping("/backups/{name}/download")
@@ -142,6 +157,7 @@ public class SystemAdminController {
     public record Overview(LocalDateTime checkedAt, String version, long uptimeSeconds, boolean databaseUp, Long databaseBytes,
                            Long backupFreeBytes, Metric total, List<Metric> trend, List<Metric> routes, List<RecentError> errors) {}
     public record RestoreInput(String confirmation) {}
-    public record BackupList(List<SystemBackups.Backup> items, String restoreStatus) {}
+    public record BackupList(List<SystemBackups.Backup> items, String restoreStatus, SystemBackups.Schedule schedule,
+                             List<SystemBackups.Event> events, String rehearsalStatus, Long freeBytes) {}
     public record Results<T>(List<T> items, boolean more) {}
 }

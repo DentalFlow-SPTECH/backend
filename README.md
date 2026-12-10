@@ -50,6 +50,9 @@ O Flyway V7 cria `cobranca_convenio` e `cobranca_convenio_evento`. Valores da co
 | `GET /dashboard/clinics` e `GET /insurance-claims/clinics` | Dados por clínica administrada pela proprietária, para `year` e `month`. |
 | `GET /system/overview`, `/system/backups`, `/system/audit`, `/system/people` e `/system/sessions` | Consultas exclusivas do perfil técnico `ADMIN`. |
 | `GET /system/backups/{name}/download`, `POST /system/backups/{name}/restore` e `DELETE /system/sessions/{userId}` | Baixa a cópia, solicita uma restauração com `{"confirmation":"RESTAURAR"}` ou encerra as sessões de uma conta. |
+| `PUT /system/backups/schedule` e `POST /system/backups/rehearsal` | Grava a agenda das cópias (horário da diária, dia e horário do ensaio, quantas diárias e semanais guardar) e pede um ensaio de restauração, que responde `202`. |
+| `GET /support/tickets`, `POST /support/tickets`, `GET /support/tickets/{id}` e `POST /support/tickets/{id}/messages` | Pedidos de ajuda da própria pessoa: lista com respostas não lidas, abertura com o contexto da tela, leitura (marca a resposta como lida) e réplica. Exigem conta de clínica. |
+| `GET /system/support?status=`, `GET /system/support/{id}`, `POST /system/support/{id}/messages` e `POST /system/support/{id}/resolve` | Fila da equipe técnica por situação, leitura, resposta e encerramento. Exclusivas do perfil `ADMIN`. |
 
 A jornada e os bloqueios usam o Flyway V9. Uma consulta precisa caber inteira num período de trabalho sem bloqueio. A API responde `409 AGD002` quando o horário é indisponível e indica os horários que precisam de remarcação ao tentar restringir uma jornada com consultas existentes. A recepção consulta a área da agenda e dos horários. O dentista tem acesso à sua área, e a proprietária acessa os dentistas da unidade. As permissões individuais continuam valendo para leitura, edição e desempenho.
 
@@ -58,6 +61,10 @@ O Flyway V10 cria os vínculos; a clínica de origem continua na conta. A migra�
 O Flyway V11 separa o perfil técnico sem clínica e cria a tabela das métricas. Para provisionar a conta, defina `DENTALFLOW_ADMIN_LOGIN` e `DENTALFLOW_ADMIN_PASSWORD` na primeira inicialização. A API gera o hash da senha e preserva a senha da conta em inicializações seguintes. As métricas cobrem requisições tratadas pela aplicação, com média, P95 e erros por rota parametrizada por até sete dias. A auditoria expõe metadados da ação e do autor.
 
 O serviço `backup` do Compose usa `DENTALFLOW_BACKUP_DIRECTORY` para disponibilizar cópias ao backend e `DENTALFLOW_BACKUP_CONTROL` para coordenar a restauração. A lista usa cópias concluídas e o download exige sessão técnica. O Painel recebe somente o estado da cópia anterior em `/dashboard/backup-status`. A API pública `/actuator/health` indica indisponibilidade do banco caso o sistema não consiga autenticar a equipe técnica.
+
+`GET /system/backups` também devolve a agenda das cópias, a situação do ensaio (`IDLE`, `PENDING` ou `RUNNING`), os últimos 40 eventos do serviço (cópias, ensaios e restaurações, com resultado, duração e motivo da falha) e o espaço livre. A API troca arquivos com o serviço pela pasta de controle: grava `schedule` e `rehearsal.request` e lê `events.log`. A agenda vale entre 3 e 30 cópias diárias e até 12 semanais. O ensaio é recusado se já houver um pedido ou se não existir cópia diária ou semanal.
+
+O Flyway V12 cria `suporte_pedido` e `suporte_mensagem`. O pedido nasce `ABERTO`; a resposta da equipe passa a `AGUARDANDO_CLINICA` e marca como não lida para a clínica; a réplica da clínica volta a `EM_ANDAMENTO`; o encerramento passa a `RESOLVIDO`. O texto aceita até 2.000 caracteres e é recusado se tiver um CPF. O contexto anexado (tela, versão, navegador e último erro) perde parâmetros de endereço e CPFs e tem tamanho limitado. Respostas e encerramentos entram na auditoria.
 
 ## Imagem Docker e GitHub Actions
 
