@@ -13,7 +13,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
@@ -22,9 +24,11 @@ import java.util.function.Consumer;
 @Service
 public class RegisterAppointmentService implements RegisterAppointmentUseCase {
     private final RegisterAppointmentRepository repository;
+    private final Clock clock;
 
-    public RegisterAppointmentService(RegisterAppointmentRepository repository) {
+    public RegisterAppointmentService(RegisterAppointmentRepository repository, Clock clock) {
         this.repository = repository;
+        this.clock = clock;
     }
 
     @Override
@@ -41,7 +45,7 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
                 command.notes()
         );
 
-        repository.validateBooking(appointment);
+        validateNewBooking(appointment);
         String message = repository.register(appointment);
         Long id = extractId(message);
         Appointment saved = repository.findById(id)
@@ -109,7 +113,7 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
                 || !existing.getProcedureId().equals(appointment.getProcedureId())
                 || !existing.getPatientId().equals(appointment.getPatientId())
                 || (!occupiesSlot(existing) && occupiesSlot(appointment))) {
-            repository.validateBooking(appointment);
+            validateNewBooking(appointment);
         }
 
         return AppointmentResponseDTO.from(repository.update(appointment));
@@ -123,6 +127,14 @@ public class RegisterAppointmentService implements RegisterAppointmentUseCase {
         requireOpen(appointment);
         appointment.setStatus(status);
         return AppointmentResponseDTO.from(repository.update(appointment));
+    }
+
+    private void validateNewBooking(Appointment appointment) {
+        repository.validateBooking(appointment);
+        if (appointment.getScheduledAt().isBefore(LocalDateTime.now(clock))) {
+            throw new BusinessException(Failures.APPOINTMENT_UNAVAILABLE,
+                    "Esse horário já passou. Escolha outro horário para a consulta.");
+        }
     }
 
     private static boolean occupiesSlot(Appointment appointment) {

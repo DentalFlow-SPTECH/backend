@@ -4,30 +4,42 @@ import dental.flow.api.application.command.RegisterAppointmentCommand;
 import dental.flow.api.application.out.RegisterAppointmentRepository;
 import dental.flow.api.boot.exception.BusinessException;
 import dental.flow.api.boot.exception.DomainException;
+import dental.flow.api.boot.exception.Failures;
 import dental.flow.api.boot.exception.NotFoundException;
 import dental.flow.api.domain.appointment.Appointment;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class RegisterAppointmentServiceTest {
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-20T11:30:15Z"), ZoneId.of("America/Sao_Paulo"));
+
     @Mock
     private RegisterAppointmentRepository repository;
-    @InjectMocks
     private RegisterAppointmentService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new RegisterAppointmentService(repository, CLOCK);
+    }
 
     @Test
     void shouldCoverAppointmentHappyFlowsAndSortAgenda() {
@@ -72,10 +84,42 @@ class RegisterAppointmentServiceTest {
         assertThrows(NotFoundException.class, () -> service.register(command("AGENDADO")));
     }
 
+    @Test
+    void shouldRejectCreatingAnAppointmentInThePast() {
+        LocalDateTime now = LocalDateTime.now(CLOCK);
+        for (LocalDateTime past : List.of(now.minusDays(1), now.minusSeconds(1))) {
+            var error = assertThrows(BusinessException.class, () -> service.register(commandAt(past, "AGENDADO")));
+            assertEquals(Failures.APPOINTMENT_UNAVAILABLE.getCode(), error.getCode());
+        }
+        verify(repository, never()).register(any());
+    }
+
+    @Test
+    void shouldRejectReschedulingToThePastAndAllowUpdatingAnExistingPastAppointment() {
+        LocalDateTime past = LocalDateTime.now(CLOCK).minusHours(1);
+        Appointment future = appointment(15L, LocalDateTime.now(CLOCK).plusHours(1), "AGENDADO");
+        when(repository.findForUpdate(15L, 1L)).thenReturn(Optional.of(future));
+
+        var error = assertThrows(BusinessException.class, () -> service.update(15L, commandAt(past, null)));
+        assertEquals(Failures.APPOINTMENT_UNAVAILABLE.getCode(), error.getCode());
+        verify(repository, never()).update(any());
+
+        Appointment existing = appointment(16L, past, "CONFIRMADO");
+        when(repository.findForUpdate(16L, 1L)).thenReturn(Optional.of(existing));
+        when(repository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertEquals(past, service.update(16L, commandAt(past, null)).scheduledAt());
+        assertEquals("CONCLUIDO", service.updateStatus(16L, "CONCLUIDO", 1L).status());
+    }
+
     private RegisterAppointmentCommand command(String status) {
+        return commandAt(LocalDateTime.of(2026, 10, 20, 9, 0), status);
+    }
+
+    private RegisterAppointmentCommand commandAt(LocalDateTime date, String status) {
         return new RegisterAppointmentCommand(
                 1L, 10L, 20L, 30L, 40L,
-                LocalDateTime.of(2026, 10, 20, 9, 0), status, "Consulta inicial"
+                date, status, "Consulta inicial"
         );
     }
 

@@ -45,6 +45,7 @@ class MySqlIntegrationTest {
             .withDatabaseName("dentalFlow").withStartupTimeoutSeconds(180);
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final LocalDate BOOKING_WEEK = LocalDate.now().plusWeeks(12).with(TemporalAdjusters.next(DayOfWeek.MONDAY));
 
     @LocalServerPort
     private int port;
@@ -116,6 +117,12 @@ class MySqlIntegrationTest {
             assertEquals(422, call("GET", path + "/schedule?from=" + monday, ana, null).status());
             assertEquals(422, call("PUT", path + "/work-hours", ana, hours.replace("13:00", "10:00")).status());
             assertEquals(200, call("PUT", path + "/work-hours", ana, hours).status());
+            String pastStart = "2000-01-03T09:00:00";
+            Reply past = bookForSchedule(carla, id, procedure, pastStart);
+            assertEquals(409, past.status(), past.body());
+            assertEquals("AGD002", past.json("$.code"));
+            assertTrue(past.<String>json("$.message").contains("já passou"));
+            assertEquals(List.of(), call("GET", "/appointment?date=2000-01-03&dentistId=" + id, carla, null).json("$.data"));
             Reply outside = bookForSchedule(ana, id, procedure, monday + "T12:00:00");
             assertEquals(409, outside.status(), outside.body());
             assertEquals("AGD002", outside.json("$.code"));
@@ -135,6 +142,12 @@ class MySqlIntegrationTest {
             Reply booked = bookForSchedule(ana, id, procedure, monday + "T13:30:00");
             assertEquals(201, booked.status(), booked.body());
             assertEquals(1, booked.<Integer>json("$.data.userId"));
+            String appointmentPath = "/appointment/" + booked.<Integer>json("$.data.id");
+            Reply rescheduledToPast = call("PUT", appointmentPath, carla, bookingBody(id, procedure, pastStart));
+            assertEquals(409, rescheduledToPast.status(), rescheduledToPast.body());
+            assertEquals("AGD002", rescheduledToPast.json("$.code"));
+            Reply unchanged = call("GET", appointmentPath, carla, null);
+            assertTrue(unchanged.<String>json("$.data.scheduledAt").startsWith(monday + "T13:30"));
             Reply conflict = call("POST", path + "/blocks", ana, block);
             assertEquals(409, conflict.status(), conflict.body());
             assertTrue(conflict.<String>json("$.message").contains("13:30"));
@@ -154,9 +167,13 @@ class MySqlIntegrationTest {
     }
 
     private Reply bookForSchedule(String token, int dentist, int procedure, String time) throws Exception {
-        return call("POST", "/appointment", token, """
+        return call("POST", "/appointment", token, bookingBody(dentist, procedure, time));
+    }
+
+    private static String bookingBody(int dentist, int procedure, String time) {
+        return """
                 {"clinicId":1,"patientId":1,"dentistId":%d,"procedureId":%d,"userId":2,"scheduledAt":"%s","status":"AGENDADO"}
-                """.formatted(dentist, procedure, time));
+                """.formatted(dentist, procedure, time);
     }
 
     @Test
@@ -398,22 +415,22 @@ class MySqlIntegrationTest {
 
         Reply appointment = call("POST", "/appointment", carla, """
                 {"clinicId":1,"patientId":%d,"dentistId":1,"procedureId":1,"userId":2,
-                 "scheduledAt":"2027-01-11T09:00:00","status":"AGENDADO","notes":"teste"}""".formatted(patientId));
+                 "scheduledAt":"%sT09:00:00","status":"AGENDADO","notes":"teste"}""".formatted(patientId, BOOKING_WEEK));
         assertTrue(appointment.status() == 200 || appointment.status() == 201, appointment.body());
         Integer appointmentId = appointment.json("$.data.id");
         Reply confirmed = call("PATCH", "/appointment/" + appointmentId + "/status?status=CONFIRMADO", carla, null);
         assertEquals(200, confirmed.status(), confirmed.body());
         assertEquals("CONFIRMADO", confirmed.json("$.data.status"));
-        Reply day = call("GET", "/appointment?date=2027-01-11", carla, null);
+        Reply day = call("GET", "/appointment?date=" + BOOKING_WEEK, carla, null);
         assertTrue(day.<List<Integer>>json("$.data[*].id").contains(appointmentId));
 
-        Reply week = call("GET", "/appointment?from=2027-01-11&to=2027-01-17&dentistId=1", carla, null);
+        Reply week = call("GET", "/appointment?from=" + BOOKING_WEEK + "&to=" + BOOKING_WEEK.plusDays(6) + "&dentistId=1", carla, null);
         assertEquals(200, week.status(), week.body());
         assertTrue(week.<List<Integer>>json("$.data[*].id").contains(appointmentId));
         assertEquals(422, call("GET", "/appointment?from=2027-01-01&to=2027-02-01", carla, null).status());
         Reply overlaps = call("POST", "/appointment", carla, """
                 {"clinicId":1,"patientId":%d,"dentistId":1,"procedureId":1,
-                 "scheduledAt":"2027-01-11T09:05:00","status":"AGENDADO"}""".formatted(patientId));
+                 "scheduledAt":"%sT09:05:00","status":"AGENDADO"}""".formatted(patientId, BOOKING_WEEK));
         assertEquals(409, overlaps.status(), overlaps.body());
         assertEquals("AGD001", overlaps.json("$.code"));
 
@@ -422,7 +439,7 @@ class MySqlIntegrationTest {
         assertEquals(false, off.<Boolean>json("$.data.active"));
         Reply inactiveBooking = call("POST", "/appointment", carla, """
                 {"clinicId":1,"patientId":%d,"dentistId":1,"procedureId":1,
-                 "scheduledAt":"2027-01-11T12:00:00","status":"AGENDADO"}""".formatted(patientId));
+                 "scheduledAt":"%sT12:00:00","status":"AGENDADO"}""".formatted(patientId, BOOKING_WEEK));
         assertEquals(422, inactiveBooking.status(), inactiveBooking.body());
         Reply history = call("GET", "/patient/" + patientId + "/history", carla, null);
         assertEquals(200, history.status(), history.body());
@@ -438,12 +455,13 @@ class MySqlIntegrationTest {
     @Test
     void simultaneousBookingsOfTheSameDentistLeaveOneAppointment() throws Exception {
         String carla = token("carla");
+        LocalDate date = BOOKING_WEEK.plusWeeks(2);
         String booking = """
                 {"clinicId":1,"patientId":%d,"dentistId":2,"procedureId":1,
-                 "scheduledAt":"2027-01-25T11:00:00","status":"AGENDADO"}""";
+                 "scheduledAt":"%sT11:00:00","status":"AGENDADO"}""";
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
-            var first = pool.submit(() -> call("POST", "/appointment", carla, booking.formatted(1)));
-            var second = pool.submit(() -> call("POST", "/appointment", carla, booking.formatted(2)));
+            var first = pool.submit(() -> call("POST", "/appointment", carla, booking.formatted(1, date)));
+            var second = pool.submit(() -> call("POST", "/appointment", carla, booking.formatted(2, date)));
             var replies = List.of(first.get(), second.get());
             assertEquals(List.of(201, 409), replies.stream().map(Reply::status).sorted().toList(), replies.toString());
         }
@@ -518,21 +536,22 @@ class MySqlIntegrationTest {
                 """;
         assertEquals(200, call("PUT", "/user/" + id + "/permissions", ana, permissions).status());
         String receptionist = token("remarcacaoteste");
+        LocalDate date = BOOKING_WEEK.plusDays(9);
         String appointment = """
                 {"clinicId":1,"patientId":1,"dentistId":1,"procedureId":1,"userId":%d,
-                 "scheduledAt":"2027-01-20T%s:00"%s}
+                 "scheduledAt":"%sT%s:00"%s}
                 """;
-        assertEquals(403, call("POST", "/appointment", receptionist, appointment.formatted(id, "11:00", ",\"status\":\"CANCELADO\"")).status());
-        Reply created = call("POST", "/appointment", receptionist, appointment.formatted(id, "11:00", ""));
+        assertEquals(403, call("POST", "/appointment", receptionist, appointment.formatted(id, date, "11:00", ",\"status\":\"CANCELADO\"")).status());
+        Reply created = call("POST", "/appointment", receptionist, appointment.formatted(id, date, "11:00", ""));
         assertEquals(201, created.status(), created.body());
         String path = "/appointment/" + created.<Integer>json("$.data.id");
         assertEquals(200, call("PATCH", path + "/status?status=CONFIRMADO", ana, null).status());
         assertEquals(403, call("PATCH", path + "/status?status=FALTOU", receptionist, null).status());
-        assertEquals(403, call("PUT", path, receptionist, appointment.formatted(id, "12:00", ",\"status\":\"CANCELADO\"")).status());
-        Reply moved = call("PUT", path, receptionist, appointment.formatted(id, "12:00", ""));
+        assertEquals(403, call("PUT", path, receptionist, appointment.formatted(id, date, "12:00", ",\"status\":\"CANCELADO\"")).status());
+        Reply moved = call("PUT", path, receptionist, appointment.formatted(id, date, "12:00", ""));
         assertEquals(200, moved.status(), moved.body());
         assertEquals("CONFIRMADO", moved.json("$.data.status"));
-        assertTrue(moved.<String>json("$.data.scheduledAt").startsWith("2027-01-20T12:00"));
+        assertTrue(moved.<String>json("$.data.scheduledAt").startsWith(date + "T12:00"));
     }
 
     @Test
